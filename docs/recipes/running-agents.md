@@ -79,13 +79,9 @@ conditional edge) and [`chat-app`](https://github.com/skein-js/skein-js/tree/mai
 
 ## Bound a runaway run
 
-A graph that hangs — a model call with no timeout of its own, a node that loops — holds a worker slot
-until the process restarts. Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS`; the run aborts and
-settles as `timeout`.
-
-**Off by default, deliberately.** A legitimate research or multi-step tool run takes minutes, so a
-default would turn slow-but-working into killed — the exact failure the timeout exists to prevent. Pick a
-number from your own graphs' worst honest case.
+Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS` to request cancellation when a run exceeds its
+execution limit. The deployment timeout is off by default. See [run timeouts](../runs.md#bound-a-runaway-run)
+for cancellation behavior and per-run limits.
 
 ## Re-run a turn a different way
 

@@ -143,13 +143,13 @@ Unknown ids are skipped rather than failing the sweep, and the response says wha
 
 ## Bound a runaway run
 
-A graph that hangs — a model call with no timeout of its own, a node that loops — holds a worker slot
-until the process restarts. Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS`; the run aborts and
-settles as `timeout`.
+Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS` to request cancellation when a run exceeds its
+execution limit. Skein records the run as `timeout` once execution settles. The deployment timeout
+is off by default. Choose a limit that covers your longest expected run.
 
-**Off by default, deliberately.** A legitimate research or multi-step tool run takes minutes, so a
-default would turn slow-but-working into killed — the exact failure the timeout exists to prevent.
-Pick a number from your own graphs' worst honest case.
+Pass the graph's `AbortSignal` to model and tool calls that support it so they can stop promptly.
+Work that ignores the signal can continue after the timeout. Synchronous code that blocks the event
+loop can delay the timer itself.
 
 Individual run creation requests can additionally supply `timeout_ms`, an integer from 1 through
 2,147,483,647 milliseconds. The duration starts at execution, so a queued delay does not consume it.

@@ -149,9 +149,13 @@ never appears in `/runs`. Concretely, this surface has no:
 The **long-term store is still injected**, so nodes reach cross-thread memory via `getStore()` as
 usual. If you need any of the above, use the full protocol — that's what it's for.
 
-The call's lifetime really is the request: the graph runs under an `AbortSignal` that fires when the
-client disconnects (all four adapters wire this) and when `deps.runTimeoutMs` elapses — the same
-budget the run engine applies — so a disconnected or hung call doesn't keep burning model tokens.
+For a standalone `/invoke` mount, set `runTimeoutMs` on the injected dependencies to configure the
+execution timeout in milliseconds. The full protocol runtime uses `SKEIN_RUN_TIMEOUT_MS` as the
+fallback for this setting.
+
+The graph receives an `AbortSignal` that fires when the client disconnects or the configured timeout
+expires. Pass that signal to model and tool calls that support it so they can stop promptly. See
+[run timeouts](./runs.md#bound-a-runaway-run) for cancellation behavior.
 
 ## API reference
 

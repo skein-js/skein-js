@@ -14,7 +14,7 @@ import type { Logger } from "../deps.js";
 /**
  * Why a run was aborted. Absent (`null`) means the run failed on its own.
  * - `cancel` — explicit `POST /runs/{id}/cancel`; the run settles `cancelled`.
- * - `timeout` — the run exceeded `runTimeoutMs`; it settles `timeout`.
+ * - `timeout` — the effective execution timeout expired. The run settles as `timeout`.
  * - `interrupt` — displaced by a `multitask_strategy: "interrupt"` run; it settles `interrupted`,
  *   keeping its checkpoint writes.
  * - `rollback` — displaced by a `multitask_strategy: "rollback"` run; it settles terminally and the

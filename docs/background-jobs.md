@@ -94,8 +94,8 @@ at once. Size it against your pool: [runs-and-redis.md](./runs-and-redis.md#run-
   they don't work on serverless. See [deploy-serverless.md](./deploy-serverless.md).
 - **Use durable storage.** Choose SQLite for one local owner, or Postgres/Redis for shared workers.
   See [local deployment](./local-deployment.md) and [runs-and-redis.md](./runs-and-redis.md).
-- **Bound a job that hangs.** A graph with no timeout of its own holds a worker slot until the process
-  restarts. Set `--run-timeout` / `SKEIN_RUN_TIMEOUT_MS`; it's off by default.
+- **Set an execution timeout.** Skein requests cancellation when a job exceeds its execution limit.
+  See [run timeouts](./runs.md#bound-a-runaway-run) for configuration and cancellation behavior.
 - **With Postgres, each job holds a connection** while it runs, and a second one on that driver for
   its thread claim. Ten concurrent jobs is not one connection.
 

@@ -120,11 +120,13 @@ Graphs and tools must honor cancellation signals. Lease loss aborts protected ex
 observed; this does not fence arbitrary external effects from tools that ignore their signal.
 
 `deadlineAt` is a trusted absolute ISO timestamp in call options. Expired commands are rejected before
-admission. An accepted command keeps its receipt and uses the earlier of its remaining absolute budget
-and `runTimeoutMs`; retries cannot extend it. `after_seconds` retains its first absolute eligibility
-time. Result reads return `run_result_pending` while active and `run_result_unavailable` if no output
-was retained, including cancellation before execution and unserializable output. Serialization failure
-does not rewrite a successful execution as a failed run or invent replacement output.
+admission. An accepted command keeps its receipt. When execution starts, Skein uses the shortest
+configured limit among the request's `timeout_ms`, the deployment's `runTimeoutMs`, and the time
+remaining before `deadlineAt`. Retries retain the original deadline, and `after_seconds` retains its
+first absolute eligibility time. Result reads return `run_result_pending` while active and
+`run_result_unavailable` if no output was retained, including cancellation before execution and
+unserializable output. Serialization failure does not rewrite a successful execution as a failed run
+or invent replacement output.
 
 ## Durable outcomes
 

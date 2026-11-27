@@ -3315,11 +3315,13 @@ Graphs and tools must honor cancellation signals. Lease loss aborts protected ex
 observed; this does not fence arbitrary external effects from tools that ignore their signal.
 
 `deadlineAt` is a trusted absolute ISO timestamp in call options. Expired commands are rejected before
-admission. An accepted command keeps its receipt and uses the earlier of its remaining absolute budget
-and `runTimeoutMs`; retries cannot extend it. `after_seconds` retains its first absolute eligibility
-time. Result reads return `run_result_pending` while active and `run_result_unavailable` if no output
-was retained, including cancellation before execution and unserializable output. Serialization failure
-does not rewrite a successful execution as a failed run or invent replacement output.
+admission. An accepted command keeps its receipt. When execution starts, Skein uses the shortest
+configured limit among the request's `timeout_ms`, the deployment's `runTimeoutMs`, and the time
+remaining before `deadlineAt`. Retries retain the original deadline, and `after_seconds` retains its
+first absolute eligibility time. Result reads return `run_result_pending` while active and
+`run_result_unavailable` if no output was retained, including cancellation before execution and
+unserializable output. Serialization failure does not rewrite a successful execution as a failed run
+or invent replacement output.
 
 ## Durable outcomes
 
@@ -3766,9 +3768,13 @@ never appears in `/runs`. Concretely, this surface has no:
 The **long-term store is still injected**, so nodes reach cross-thread memory via `getStore()` as
 usual. If you need any of the above, use the full protocol — that's what it's for.
 
-The call's lifetime really is the request: the graph runs under an `AbortSignal` that fires when the
-client disconnects (all four adapters wire this) and when `deps.runTimeoutMs` elapses — the same
-budget the run engine applies — so a disconnected or hung call doesn't keep burning model tokens.
+For a standalone `/invoke` mount, set `runTimeoutMs` on the injected dependencies to configure the
+execution timeout in milliseconds. The full protocol runtime uses `SKEIN_RUN_TIMEOUT_MS` as the
+fallback for this setting.
+
+The graph receives an `AbortSignal` that fires when the client disconnects or the configured timeout
+expires. Pass that signal to model and tool calls that support it so they can stop promptly. See
+[run timeouts](./runs.md#bound-a-runaway-run) for cancellation behavior.
 
 ## API reference
 
@@ -5023,7 +5029,7 @@ organised by parity instead.
 | [Stateless & batch runs](./runs.md)                                                     | ✅              | One-shot calls with no conversation to keep; up to 100 runs per request                                                            |
 | [Multitask / double-texting](./runs.md#multitask-what-happens-to-the-run-already-going) | ✅              | Decide what a second message does to the run already going — all four strategies                                                   |
 | [Cancel & rollback](./runs.md#cancelling)                                               | ✅              | Stop a run, keeping its writes or discarding them                                                                                  |
-| [Run timeouts](./runs.md#bound-a-runaway-run)                                           | ✅              | Bound a graph that hangs, instead of losing a worker slot                                                                          |
+| [Run timeouts](./runs.md#bound-a-runaway-run)                                           | ✅              | Request cancellation when a run exceeds its configured execution limit                                                             |
 | [Idempotent run creation](./agent-protocol.md#idempotent-run-creation-idempotency-key)  | ✅              | A retrying caller can't start the same run twice. No LangGraph Platform equivalent                                                 |
 | [Cron schedules](./crons.md)                                                            | ✅              | Fire a graph on a schedule, exactly once across instances, no leader election                                                      |
 | [A graph as a plain endpoint](./serving-a-single-graph.md)                              | ✅              | `POST /invoke/:graph_id` — body in, final state out, no threads or runs                                                            |
@@ -5755,13 +5761,13 @@ Unknown ids are skipped rather than failing the sweep, and the response says wha
 
 ## Bound a runaway run
 
-A graph that hangs — a model call with no timeout of its own, a node that loops — holds a worker slot
-until the process restarts. Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS`; the run aborts and
-settles as `timeout`.
+Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS` to request cancellation when a run exceeds its
+execution limit. Skein records the run as `timeout` once execution settles. The deployment timeout
+is off by default. Choose a limit that covers your longest expected run.
 
-**Off by default, deliberately.** A legitimate research or multi-step tool run takes minutes, so a
-default would turn slow-but-working into killed — the exact failure the timeout exists to prevent.
-Pick a number from your own graphs' worst honest case.
+Pass the graph's `AbortSignal` to model and tool calls that support it so they can stop promptly.
+Work that ignores the signal can continue after the timeout. Synchronous code that blocks the event
+loop can delay the timer itself.
 
 Individual run creation requests can additionally supply `timeout_ms`, an integer from 1 through
 2,147,483,647 milliseconds. The duration starts at execution, so a queued delay does not consume it.
@@ -6003,8 +6009,8 @@ at once. Size it against your pool: [runs-and-redis.md](./runs-and-redis.md#run-
   they don't work on serverless. See [deploy-serverless.md](./deploy-serverless.md).
 - **Use durable storage.** Choose SQLite for one local owner, or Postgres/Redis for shared workers.
   See [local deployment](./local-deployment.md) and [runs-and-redis.md](./runs-and-redis.md).
-- **Bound a job that hangs.** A graph with no timeout of its own holds a worker slot until the process
-  restarts. Set `--run-timeout` / `SKEIN_RUN_TIMEOUT_MS`; it's off by default.
+- **Set an execution timeout.** Skein requests cancellation when a job exceeds its execution limit.
+  See [run timeouts](./runs.md#bound-a-runaway-run) for configuration and cancellation behavior.
 - **With Postgres, each job holds a connection** while it runs, and a second one on that driver for
   its thread claim. Ten concurrent jobs is not one connection.
 
@@ -10041,13 +10047,9 @@ conditional edge) and [`chat-app`](https://github.com/skein-js/skein-js/tree/mai
 
 ## Bound a runaway run
 
-A graph that hangs — a model call with no timeout of its own, a node that loops — holds a worker slot
-until the process restarts. Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS`; the run aborts and
-settles as `timeout`.
-
-**Off by default, deliberately.** A legitimate research or multi-step tool run takes minutes, so a
-default would turn slow-but-working into killed — the exact failure the timeout exists to prevent. Pick a
-number from your own graphs' worst honest case.
+Set `--run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS` to request cancellation when a run exceeds its
+execution limit. The deployment timeout is off by default. See [run timeouts](../runs.md#bound-a-runaway-run)
+for cancellation behavior and per-run limits.
 
 ## Re-run a turn a different way
 
@@ -12758,8 +12760,9 @@ context. The image:
 - **Serves a health probe** at `GET /ok` → `200 {"ok":true}`, and declares a Docker `HEALTHCHECK`
   against it with a 20s start period.
 - **Runs unprivileged** as the runtime image's `node`, `bun`, or `deno` user.
-- **Reads config from the environment only** — `POSTGRES_URI` and `REDIS_URI`. The generated
-  `.dockerignore` excludes `.env*` and `.npmrc*`, so secrets are never baked into a layer.
+- **Reads storage connection settings from the environment.** Set `POSTGRES_URI` and `REDIS_URI`
+  for the image. The generated `.dockerignore` excludes `.env*` and `.npmrc*`, so secrets are never
+  baked into a layer.
 - **Installs pinned production dependencies only.** No vite/tsx, no devDependencies, no runtime
   TypeScript transform: `skein build` resolved your tsconfig `paths` and workspace aliases once, on the
   host. Source maps stay on, so stack traces still point at your TypeScript.
@@ -13146,10 +13149,14 @@ does _not_ do, which matter in front of a proxy:
 - It sends **no heartbeat frame**. A stream that produces no tokens for a while can be culled by an
   idle timeout, so raise the proxy's read timeout to cover your longest quiet stretch.
 
-There is also **no server-side run timeout** under `skein start` — the engine supports one
-(`runTimeoutMs`), but no CLI flag or environment variable exposes it, so it is only reachable when you
-[embed skein in your own server](./embedding.md). With the image, the platform's request timeout is
-the only ceiling on a streaming run; set it generously (Cloud Run allows up to 60 minutes).
+Set the run timeout with `skein start --run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS`. For the
+generated image, set the variable in the container's runtime environment. Both settings take a
+duration in milliseconds. The deployment timeout is off by default, and the CLI flag takes
+precedence when both are set. On expiry, Skein signals cancellation and records the run as
+`timeout` once execution settles. See [Bound a runaway run](./runs.md#bound-a-runaway-run) for
+per-run limits.
+
+Your hosting platform or proxy can still close an SSE connection when its HTTP request timeout expires.
 
 Clients reconnect with `Last-Event-ID` and skein replays missed frames from a Redis stream (kept for
 an hour), so a dropped connection is recoverable. See [streaming.md](./streaming.md).
@@ -13201,8 +13208,8 @@ platform keeps a worker running between requests.
 
 ## Environment variables
 
-skein reads these and nothing else. Note there is **no `DATABASE_URL` or `REDIS_URL`** — those are
-platform names; map them onto skein's.
+The variables below configure storage and the HTTP listener. If your platform supplies `DATABASE_URL`
+or `REDIS_URL`, map those values to `POSTGRES_URI` and `REDIS_URI` respectively.
 
 | Variable                 | Required             | Purpose                                                           |
 | ------------------------ | -------------------- | ----------------------------------------------------------------- |
@@ -13212,10 +13219,8 @@ platform names; map them onto skein's.
 | `HOST`                   | no                   | Host to bind. The image already passes `--host 0.0.0.0`.          |
 | `DATABASE_SSL_NO_VERIFY` | no                   | `true` to skip TLS cert verification (self-signed database cert). |
 
-Everything else is **tuning**, and lives in one place so the numbers can't drift apart:
-**[performance.md](./performance.md#every-knob)** has every knob with its default and a suggested value
-for a small (256–512Mi) and a large (1–4Gi) deployment — run concurrency, the shutdown drain, page and
-stream bounds, the pool and statement timeouts, the heap monitor, and request logging.
+See [performance tuning](./performance.md#every-knob) for optional settings and their defaults,
+including run concurrency, run timeouts, and the shutdown grace period.
 
 Two notes specific to the container:
 
@@ -13800,7 +13805,7 @@ The flags that matter, and why:
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `--port=8123`                               | Cloud Run injects `PORT`, and skein binds it. This tells Cloud Run which port to _send_ traffic to.     |
 | `--no-cpu-throttling` + `--min-instances=1` | **Required for background runs.** See [below](#background-runs-need-cpu-outside-requests).              |
-| `--timeout=3600`                            | The ceiling on a streaming SSE run; skein imposes none of its own.                                      |
+| `--timeout=3600`                            | Cloud Run's HTTP request limit. See [Skein's run timeout](./runs.md#bound-a-runaway-run).               |
 | `--no-allow-unauthenticated`                | skein's auth is off by default — see [the warning](./deploy.md#5-auth--read-this-before-you-expose-it). |
 | `PG_POOL_MAX=5`                             | Three pools per instance × instances vs. your database's cap ([budget](./deploy.md#connection-budget)). |
 

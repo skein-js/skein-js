@@ -132,7 +132,7 @@ The flags that matter, and why:
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `--port=8123`                               | Cloud Run injects `PORT`, and skein binds it. This tells Cloud Run which port to _send_ traffic to.     |
 | `--no-cpu-throttling` + `--min-instances=1` | **Required for background runs.** See [below](#background-runs-need-cpu-outside-requests).              |
-| `--timeout=3600`                            | The ceiling on a streaming SSE run; skein imposes none of its own.                                      |
+| `--timeout=3600`                            | Cloud Run's HTTP request limit. See [Skein's run timeout](./runs.md#bound-a-runaway-run).               |
 | `--no-allow-unauthenticated`                | skein's auth is off by default — see [the warning](./deploy.md#5-auth--read-this-before-you-expose-it). |
 | `PG_POOL_MAX=5`                             | Three pools per instance × instances vs. your database's cap ([budget](./deploy.md#connection-budget)). |
 

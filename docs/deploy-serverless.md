@@ -65,8 +65,9 @@ For an inline-only workload it can be a reasonable trade. Two specifics:
 
 - **The Next.js adapter registers no `/ok` route.** The other adapters add one; this one exposes route
   handlers only. Add your own `app/ok/route.ts` if something needs to probe it.
-- **Set `maxDuration`** on the streaming route to at least your longest run, and remember skein
-  imposes no run timeout of its own — the platform's limit is the only ceiling.
+- **Set `maxDuration`** on the streaming route to cover your longest expected request. This is
+  Vercel's request limit. Set `SKEIN_RUN_TIMEOUT_MS` in the function's environment or pass `timeout_ms`
+  in the run request to limit graph execution separately. See [run timeouts](./runs.md#bound-a-runaway-run).
 
 And revisit [the auth warning](./deploy.md#5-auth--read-this-before-you-expose-it): a Vercel
 deployment is public by default.

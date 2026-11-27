@@ -184,8 +184,9 @@ context. The image:
 - **Serves a health probe** at `GET /ok` → `200 {"ok":true}`, and declares a Docker `HEALTHCHECK`
   against it with a 20s start period.
 - **Runs unprivileged** as the runtime image's `node`, `bun`, or `deno` user.
-- **Reads config from the environment only** — `POSTGRES_URI` and `REDIS_URI`. The generated
-  `.dockerignore` excludes `.env*` and `.npmrc*`, so secrets are never baked into a layer.
+- **Reads storage connection settings from the environment.** Set `POSTGRES_URI` and `REDIS_URI`
+  for the image. The generated `.dockerignore` excludes `.env*` and `.npmrc*`, so secrets are never
+  baked into a layer.
 - **Installs pinned production dependencies only.** No vite/tsx, no devDependencies, no runtime
   TypeScript transform: `skein build` resolved your tsconfig `paths` and workspace aliases once, on the
   host. Source maps stay on, so stack traces still point at your TypeScript.
@@ -572,10 +573,14 @@ does _not_ do, which matter in front of a proxy:
 - It sends **no heartbeat frame**. A stream that produces no tokens for a while can be culled by an
   idle timeout, so raise the proxy's read timeout to cover your longest quiet stretch.
 
-There is also **no server-side run timeout** under `skein start` — the engine supports one
-(`runTimeoutMs`), but no CLI flag or environment variable exposes it, so it is only reachable when you
-[embed skein in your own server](./embedding.md). With the image, the platform's request timeout is
-the only ceiling on a streaming run; set it generously (Cloud Run allows up to 60 minutes).
+Set the run timeout with `skein start --run-timeout <ms>` or `SKEIN_RUN_TIMEOUT_MS`. For the
+generated image, set the variable in the container's runtime environment. Both settings take a
+duration in milliseconds. The deployment timeout is off by default, and the CLI flag takes
+precedence when both are set. On expiry, Skein signals cancellation and records the run as
+`timeout` once execution settles. See [Bound a runaway run](./runs.md#bound-a-runaway-run) for
+per-run limits.
+
+Your hosting platform or proxy can still close an SSE connection when its HTTP request timeout expires.
 
 Clients reconnect with `Last-Event-ID` and skein replays missed frames from a Redis stream (kept for
 an hour), so a dropped connection is recoverable. See [streaming.md](./streaming.md).
@@ -627,8 +632,8 @@ platform keeps a worker running between requests.
 
 ## Environment variables
 
-skein reads these and nothing else. Note there is **no `DATABASE_URL` or `REDIS_URL`** — those are
-platform names; map them onto skein's.
+The variables below configure storage and the HTTP listener. If your platform supplies `DATABASE_URL`
+or `REDIS_URL`, map those values to `POSTGRES_URI` and `REDIS_URI` respectively.
 
 | Variable                 | Required             | Purpose                                                           |
 | ------------------------ | -------------------- | ----------------------------------------------------------------- |
@@ -638,10 +643,8 @@ platform names; map them onto skein's.
 | `HOST`                   | no                   | Host to bind. The image already passes `--host 0.0.0.0`.          |
 | `DATABASE_SSL_NO_VERIFY` | no                   | `true` to skip TLS cert verification (self-signed database cert). |
 
-Everything else is **tuning**, and lives in one place so the numbers can't drift apart:
-**[performance.md](./performance.md#every-knob)** has every knob with its default and a suggested value
-for a small (256–512Mi) and a large (1–4Gi) deployment — run concurrency, the shutdown drain, page and
-stream bounds, the pool and statement timeouts, the heap monitor, and request logging.
+See [performance tuning](./performance.md#every-knob) for optional settings and their defaults,
+including run concurrency, run timeouts, and the shutdown grace period.
 
 Two notes specific to the container:
 
