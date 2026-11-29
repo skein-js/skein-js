@@ -51,8 +51,12 @@ it("rejects an old child checkpoint map on real Postgres without replaying prepa
     });
     runtime.worker.start();
     const first = await client.start({ assistant_id: "nestedMap", input: {} });
+    // The run settles before the thread is updated. Wait for that update before reading state,
+    // which checks that the thread is stable across execution lease acquisition.
     await expect
-      .poll(async () => (await client.getRun(first.runId)).status, { timeout: 10_000 })
+      .poll(async () => (await runtime.service.threads.get(first.threadId)).status, {
+        timeout: 10_000,
+      })
       .toBe("interrupted");
     const checkpoint = (await client.getState(first.threadId)).checkpoint;
     const history = [];
