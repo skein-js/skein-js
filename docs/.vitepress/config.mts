@@ -198,12 +198,6 @@ export default withMermaid(
     // the deploy down, since the link still works for anyone reading the file on GitHub.
     ignoreDeadLinks: [/^(\.\/)?(reuse|code-practices|testing)(\.md)?(#.*)?$/],
 
-    // Note: the ```caddyfile fence in deploy-vps.md makes Shiki print "language not loaded, falling
-    // back to txt" on each render pass. That is the correct outcome — GitHub's linguist highlights
-    // Caddyfile and Shiki has no grammar for it, so the fence stays as-is and the site renders it as
-    // plain text. Do not "fix" this with `markdown.languageAlias`: aliasing turns the graceful fallback
-    // into a hard build error ("Language `caddyfile` not found"), for both `text` and `txt` targets.
-
     themeConfig: {
       // The display cut, whose three arcs are three steps of the accent so the strand reads as passing
       // in front of and behind itself. Two files rather than one `currentColor` mark because the ramp
@@ -307,6 +301,7 @@ export default withMermaid(
             { text: "Angular UI with A2UI", link: "/recipes/a2ui" },
             { text: "Authenticating requests", link: "/recipes/authentication" },
             { text: "Production", link: "/recipes/production" },
+            { text: "Run with Podman", link: "/recipes/podman" },
           ],
         },
         {
@@ -353,7 +348,7 @@ export default withMermaid(
                 { text: "Railway", link: "/deploy-railway" },
                 { text: "Render", link: "/deploy-render" },
                 { text: "Kubernetes", link: "/deploy-kubernetes" },
-                { text: "VPS", link: "/deploy-vps" },
+                { text: "Linux VM", link: "/deploy-vps" },
                 { text: "Serverless", link: "/deploy-serverless" },
               ],
             },

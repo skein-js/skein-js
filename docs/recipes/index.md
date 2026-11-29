@@ -58,6 +58,7 @@ model fixtures where a predictable response is needed.
 | [Angular UI with A2UI](./a2ui.md)                              | Native Angular surfaces, bound form actions, checkpointed review and recovery |
 | [Authenticating requests](./authentication.md)                 | Better Auth, Clerk, Supabase, Firebase, OIDC/JWT, and authorization policy    |
 | [Production](./production.md)                                  | Auth, run-completion webhooks, durable storage and deploying                  |
+| [Run with Podman](./podman.md)                                 | Build and run the Skein container with Podman                                 |
 | [Deploy with Postgres and Redis](../deploy.md#pick-a-platform) | Provision both services for the standard production server on your platform   |
 | [Local apps and SQLite](../local-deployment.md)                | Desktop, CLI, and daemon hosts with one owned database file                   |
 

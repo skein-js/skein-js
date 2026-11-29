@@ -134,15 +134,15 @@ request/response graph and wrong for anything scheduled or fired-and-forgotten.
 
 → [Kubernetes guide](./deploy-kubernetes.md)
 
-== VPS
+== Linux VM
 
-- **Deploy from** — build on the box or pull
+- **Run with** — Node, [Podman](./recipes/podman.md), or Docker
 - **Postgres + Redis** — containers or managed
 - **Background runs** — ✅ default
 - **Scales to zero** — no
-- **Stop-signal window** — `docker stop -t` (10s default)
+- **Stop-signal window** — set by your process manager or container engine
 
-→ [VPS / plain Docker guide](./deploy-vps.md)
+→ [Linux VM deployment guide](./deploy-vps.md)
 
 == Serverless
 
