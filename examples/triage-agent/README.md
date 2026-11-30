@@ -4,15 +4,29 @@ A cron sweeps a queue of issues, dispatches a **background run per issue on its 
 run gathers context, classifies, checks its own work, and then either records the decision or **stops
 and waits for a human**.
 
+## Run locally
+
+PostgreSQL holds the schedule, queued jobs, checkpoints, and stream replay. The Compose service
+below supplies the database, or you can point `POSTGRES_URI` at an existing Postgres database
+with pgvector.
+
+From a fresh checkout, run `pnpm install`, `pnpm exec nx build cli`, then `pnpm install` again
+from the repository root to link the built CLI.
+
 Get a [free Gemini API key](../../docs/recipes/index.md#free-api-keys-for-testing) and set
 `GOOGLE_API_KEY` in `.env`. Gemini classifies the bundled sample issues and answers questions about
 recorded decisions. A sample sweep uses no GitHub credentials.
 
 ```bash
-cp .env.example .env
-pnpm dev     # console at http://127.0.0.1:2024/console/
-pnpm seed    # register the schedule and sweep once, from another terminal
+cd examples/triage-agent
+cp .env.example .env    # add your GOOGLE_API_KEY
+docker compose up -d --wait
+pnpm dev               # console at http://127.0.0.1:2024/console/
 ```
+
+In a second terminal in the same directory, run `pnpm seed` to register the schedules and start a
+sweep. Open the console to see the resulting background runs. `docker compose down` stops the
+database and keeps its data in the Compose volume.
 
 ## Why this example exists
 
@@ -95,14 +109,15 @@ export TRIAGE_SOURCE=github
 export TRIAGE_REPO=owner/name       # default: skein-js/skein-js
 ```
 
-Production shape — Postgres, Redis, the console behind `http.console`:
+To run the compiled artifact with the same database and console:
 
 ```bash
-pnpm --filter @skein-js/example-triage-agent exec skein up
+pnpm exec skein build --artifact-only
+pnpm exec skein start -c .skein/build/langgraph.json --port 2024 --queue postgres
 ```
 
-`skein up` builds the image and brings up app + Postgres + Redis. The console is served because
-`langgraph.json` sets `http.console: true`; without it a deployed server serves no console at all.
+Stop `pnpm dev` before starting the artifact on the same port. For a shared server, use a Postgres
+connection that supports sessions and [configure each replica](../../docs/deploy.md).
 
 ## Configuration
 

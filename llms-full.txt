@@ -9827,16 +9827,9 @@ project. Each recipe uses existing public APIs. For a terse API reference, see
 ## Read working code first
 
 [`triage-agent`](https://github.com/skein-js/skein-js/tree/main/examples/triage-agent) uses Gemini to
-triage issues and answer questions about past decisions. It shows crons, background runs, approval,
-and memory. Start with the bundled sample issues, then switch to a public GitHub repository if you
-want live input.
-
-```bash
-cd examples/triage-agent
-cp .env.example .env    # add your GOOGLE_API_KEY
-pnpm --filter @skein-js/example-triage-agent dev    # console at http://127.0.0.1:2024/console/
-pnpm --filter @skein-js/example-triage-agent seed   # register the schedule + sweep once
-```
+triage issues and answer questions about past decisions. It runs crons, background jobs, and approval
+checkpoints on PostgreSQL. Follow the [example setup](https://github.com/skein-js/skein-js/tree/main/examples/triage-agent#run-locally)
+to start with the bundled sample issues.
 
 ## Free API keys for testing
 
