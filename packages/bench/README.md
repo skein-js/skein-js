@@ -107,3 +107,30 @@ Two Node processes share Postgres and Redis, each with four worker slots. Five r
 control. The JSON report records cold-thread start percentiles, overall throughput and peak occupied
 slots. Compare the same harness, dependency versions and machine before and after a dispatch change.
 Timings are measurements, never CI pass/fail thresholds; concurrency and exclusivity are checked.
+
+### PostgreSQL-only and Redis deployment comparison
+
+Run these sequentially on the same host to avoid contention between the comparisons.
+
+```sh
+pnpm exec nx run bench:dispatch --args="--backend postgres --iterations 3 --output results/postgres-runtime-postgres.json"
+pnpm exec nx run bench:dispatch --args="--backend redis --iterations 3 --output results/postgres-runtime-redis.json"
+```
+
+The harness uses two embedded API and worker processes with four worker slots each. A five-second
+idle sample precedes each set of loaded runs. Each loaded repetition queues the same 64 graph runs,
+follows their frames from the other process, and checks same-thread execution exclusion. For the
+hot-thread case, 32 runs share a thread and 32 run independently. Queue percentiles measure time from
+admission to graph start for the independent runs in each scenario, including time spent preloading.
+Frame latency measures emission to receipt over the runtime bus. CPU and peak memory include both
+application processes and the datastore containers. PostgreSQL connections and resource peaks are
+sampled. The two JSON reports retain the individual measurements.
+
+The queue comparison used an isolated BullMQ 6.4.1 PostgreSQL backend with a leased dispatch row.
+A job sent through `Queue.add` remained after the caller rolled back its transaction. A committed
+dispatch row survived a missing acknowledgement, and a stalled job recovered after the worker died.
+The same-thread follower reached the stock worker before the recovered head. The Skein queue passes
+the paired-store rollback, delayed and retrying head, and independent-thread checks. The runtime
+integration suite verifies worker takeover after a graph checkpoint is committed. pg-boss supports
+caller-owned transactions. Its strict FIFO policy keeps the key occupied after terminal failure,
+so the adapter would need to release the key as part of Skein's settlement flow.

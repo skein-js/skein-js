@@ -87,6 +87,53 @@ export function runInteropHttpConformance(
     }
   });
 
+  it(`${name} restores run frames after a supplied cursor and reports expired thread cursors`, async () => {
+    const server = await start();
+    const signal = AbortSignal.timeout(5000);
+    const post = { method: "POST", headers: { "content-type": "application/json" }, signal };
+
+    try {
+      const created = await fetch(server.baseUrl + "/threads", { ...post, body: "{}" });
+      const { thread_id } = (await created.json()) as { thread_id: string };
+      const thread = server.baseUrl + `/threads/${thread_id}`;
+
+      const streamed = await fetch(thread + "/runs/stream", {
+        ...post,
+        body: JSON.stringify({
+          assistant_id: "echo",
+          input: { messages: [{ role: "user", content: "cursor" }] },
+          stream_mode: ["values"],
+        }),
+      });
+      expect(streamed.ok).toBe(true);
+      const location = streamed.headers.get("content-location")!;
+      const first = await streamed.text();
+      const frameIds = [...first.matchAll(/^id: (\d+)$/gm)].map((match) => match[1]);
+      const cursor = frameIds[0];
+      expect(frameIds.length).toBeGreaterThan(1);
+      const joined = await fetch(
+        new URL(location.endsWith("/stream") ? location : location + "/stream", server.baseUrl),
+        {
+          signal,
+          headers: { "last-event-id": cursor! },
+        },
+      );
+      expect(joined.ok).toBe(true);
+      const replay = await joined.text();
+      expect(replay).toContain(`id: ${frameIds.at(-1)}\n`);
+      expect(replay).toContain('event: end\ndata: {"status":"success"}');
+      expect(replay).not.toMatch(new RegExp(`^id: ${cursor}$`, "m"));
+
+      const expired = await fetch(thread + "/stream/events", {
+        ...post,
+        body: JSON.stringify({ channels: ["values"], since: 900000 }),
+      });
+      expect(await expired.text()).toContain("thread_cursor_expired");
+    } finally {
+      await server.close();
+    }
+  });
+
   for (const disabled of [
     {},
     { docs: true },

@@ -86,7 +86,7 @@ const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
 export function requireEnv(name: string, driver: string): string {
   const value = process.env[name];
 
-  if (!value) {
+  if (!value?.trim()) {
     throw new RuntimeConfigError(`The "${driver}" driver requires ${name} to be set.`);
   }
 
@@ -171,25 +171,34 @@ export async function connectPostgresStore(args: {
   /** Thread expiry, so an embedded Postgres deployment can enable it too — not just the CLI path. */
   threadTtl?: ThreadTtl;
   connectionOptions: PostgresConnectionOptions;
+  postgresQueue?: boolean;
   /** The largest page any list/search returns — see `resolveMaxPageSize`. */
   maxPageSize: number;
   /** Max runs executing at once — sizes the execution-gate pool. See `threadGatePoolMax`. */
   runConcurrency: number;
   disposers: Disposer[];
 }): Promise<
-  Pick<ProtocolDeps, "store" | "checkpointer" | "threadExecutionGate" | "inspectThreadStorage">
+  Pick<ProtocolDeps, "store" | "checkpointer" | "threadExecutionGate" | "inspectThreadStorage"> & {
+    postgresRunDrivers?: Pick<ProtocolDeps, "queue" | "bus" | "threadBus" | "abortChannel">;
+  }
 > {
   const { url, index, ttl, threadTtl, connectionOptions, maxPageSize, runConcurrency, disposers } =
     args;
 
-  const store = await PostgresSkeinStore.connect(url, {
+  const storeOptions = {
     ...(index ? { index } : {}),
     ...(ttl ? { ttl } : {}),
     ...(threadTtl ? { threadTtl } : {}),
     ...connectionOptions,
     maxPageSize,
-  });
-  disposers.push(() => store.close());
+  };
+
+  const postgresRunDrivers = args.postgresQueue
+    ? await PostgresSkeinStore.connectRuntime(url, storeOptions)
+    : undefined;
+
+  const store = postgresRunDrivers?.store ?? (await PostgresSkeinStore.connect(url, storeOptions));
+  disposers.push(() => (postgresRunDrivers ? postgresRunDrivers.dispose() : store.close()));
   await store.migrate();
 
   // `PostgresSaver.setup()` runs the checkpointer's schema migrations — DDL, which is legitimately slow
@@ -236,6 +245,7 @@ export async function connectPostgresStore(args: {
   disposers.push(() => gatePool.end());
   return {
     store,
+    postgresRunDrivers,
     checkpointer,
     inspectThreadStorage: (threadId: string) => inspectPostgresThreadStorage(saverPool, threadId),
     threadExecutionGate: createPostgresThreadExecutionGate(gatePool, {

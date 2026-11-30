@@ -178,7 +178,7 @@ restoration and a fresh subscription. With no cursor, the current state is the i
 
 `MemoryThreadEventBus` bounds each payload history to 10,000 entries, retaining at most 50 payload
 histories. `RedisThreadEventBus` uses capped streams (approximately 10,000 entries) with a one-hour
-payload expiry. Sequence and deletion-generation records survive payload expiry. Deleting a thread
+payload expiry. PostgreSQL retains up to 10,000 entries per thread for one hour. Sequence and deletion-generation records survive payload expiry. Deleting a thread
 clears payloads and closes its readers; execution captures its generation so a late publisher cannot
 repopulate history after deletion or ID reuse. Release the Redis bus with `dispose()` when assembling
 infrastructure by hand; runtime assemblers own that cleanup automatically.

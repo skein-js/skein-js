@@ -1,8 +1,8 @@
 # Vercel, Netlify, Lambda — what works and what doesn't
 
-**Postgres and Redis are required for Skein’s standard production server.** Host your frontend
-on Vercel, Netlify, or another serverless platform and run Skein on a separate, long-running
-host. Set both service URLs on that backend so queued work can continue after the request ends.
+Host your frontend on Vercel, Netlify, or another serverless platform and run Skein on a
+separate, long-running host so queued work can continue after the request ends. Set
+`POSTGRES_URI` on that backend and add `REDIS_URI` if you use Redis for queues and streams.
 [Choose a backend deployment platform](./deploy.md#pick-a-platform)
 
 This page exists because "deploy LangGraph on Vercel" is a reasonable thing to try, and the failure

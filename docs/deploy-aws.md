@@ -1,7 +1,6 @@
 # Deploy on AWS (App Runner or ECS Fargate)
 
-**Postgres and Redis are required for Skein’s standard production server.** Use private RDS for
-PostgreSQL and ElastiCache with ECS Fargate. Existing App Runner customers can use the same database
+Use private RDS for PostgreSQL with ECS Fargate. If you use Redis for queues and streams, add ElastiCache. Existing App Runner customers can use the same database
 setup for inline runs. [App Runner availability](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html)
 
 Both share the same registry, database, and secret plumbing. Everything platform-agnostic —

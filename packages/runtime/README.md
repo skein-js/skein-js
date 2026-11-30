@@ -20,8 +20,7 @@ LangGraph.js agents on shared servers or in local applications.
 store/queue driver, and hands it to any framework adapter through the injectable `{ deps, channels? }`
 seam. Forward `channels` with `deps`: channel modules are deliberately outside the protocol core.
 This is the one place a production driver combination is selected — so `skein dev` and `skein up` run
-the **same** engine against either the zero-setup in-memory drivers or production-shaped
-Postgres + Redis. The engine itself stays driver-agnostic.
+the same engine against in-memory drivers or shared Postgres drivers with optional Redis.
 
 ```ts
 import { buildRuntime } from "@skein-js/runtime";
@@ -30,7 +29,7 @@ import { createExpressServer } from "@skein-js/express";
 const runtime = await buildRuntime({
   configPath: "/abs/path/to/langgraph.json",
   store: "postgres", // "memory" | "postgres"  (postgres reads POSTGRES_URI)
-  queue: "redis", //    "memory" | "redis"     (redis reads REDIS_URI)
+  queue: "postgres", // "memory" | "postgres" | "redis" | "sqlite"
 });
 
 const server = await createExpressServer({
@@ -49,6 +48,7 @@ driver branches:
 
 - **`store: "postgres"`** connects `PostgresSkeinStore` (from `POSTGRES_URI`), runs its migrations,
   and uses `PostgresSaver` as the LangGraph checkpointer.
+- **`queue: "postgres"`** uses PostgreSQL for jobs, streams, and run control with the PostgreSQL store.
 - **`queue: "redis"`** uses the BullMQ run queue + Redis Streams/pub-sub event bus (from `REDIS_URI`).
 - **`store: "memory"` + `queue: "memory"`** delegates to [`@skein-js/express`](../server-express)'s
   reloadable in-memory runtime, so `skein dev`'s hot-reload and cross-restart state persistence work.
@@ -68,7 +68,7 @@ Graph hot-reload (`reloadGraphs()`) works in every mode; `snapshotState`/`hydrat
 > which uses the in-memory runtime under the hood); `buildRuntime` is the path the CLI uses to add
 > Postgres/Redis.
 
-## In-code embedding (Postgres + Redis)
+## In-code embedding with Postgres
 
 `buildRuntime` assembles durable deps **from a `langgraph.json`**. `embedPostgresGraphs` assembles the
 same durable deps **from a graph you already hold in code** — the persistent counterpart to
@@ -88,9 +88,9 @@ await server.close();
 await dispose();
 ```
 
-Postgres is required (`POSTGRES_URI` or `postgresUri`). **Redis is optional** — with no `redisUri` /
-`REDIS_URI`, the run queue + event bus fall back to in-memory: state survives a restart, but you're
-limited to a **single instance** (the queue is process-local; streaming isn't fanned across instances).
+Postgres is required (`POSTGRES_URI` or `postgresUri`). It provides the shared queue and event buses
+when there is no Redis URI. Set `redisUri` or `REDIS_URI` to use Redis, or use the optional `queue`
+setting to pin either backend.
 Options mirror the low-level knobs: `index` (pgvector), `ttl` (store items), `threadTtl` (threads),
 `poolMax`, `sslNoVerify`, and `overrides`
 for non-driver deps (`auth`/`logger`/…). See [docs/embedding.md](https://skein.js.org/embedding) for the full
@@ -120,7 +120,7 @@ TypeScript graphs/embedders requires passing an `importModule` (the CLI injects 
   `{ configPath, store, queue, importModule? }`. Durable deps **from a `langgraph.json`**.
 - **`interface SkeinRuntime`** — `{ deps, channels?, cors?, reloadGraphs(), dispose(), snapshotState?(), hydrateState?() }`
   (the last two only in all-memory mode).
-- **`type StoreDriver`** = `"memory" | "postgres"` · **`type QueueDriver`** = `"memory" | "redis"`.
+- **`type StoreDriver`** = `"memory" | "postgres"` · **`type QueueDriver`** = `"memory" | "postgres" | "redis" | "sqlite"`.
 - **`embedPostgresGraphs(graphs, options?): Promise<EmbeddedPostgresRuntime>`** — durable deps **from
   graphs in code** (Postgres + `PostgresSaver`, Redis when configured). Returns `{ deps, dispose() }`.
   `options`: `{ postgresUri?, redisUri?, index?, ttl?, threadTtl?, poolMax?, sslNoVerify?,

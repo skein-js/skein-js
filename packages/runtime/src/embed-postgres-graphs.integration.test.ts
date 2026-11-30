@@ -1,5 +1,4 @@
 import { MessagesAnnotation, StateGraph } from "@langchain/langgraph";
-import { MemoryRunEventBus, MemoryRunQueue } from "@skein-js/storage-memory";
 import { startPostgres, startRedis, type StartedResource } from "@skein-js/test-support";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -68,24 +67,25 @@ describe("embedPostgresGraphs — durable in-code embedding", () => {
     }
   });
 
-  it("falls back to an in-memory queue + bus when no Redis URL is configured (single instance)", async () => {
+  it("builds a durable queue and replay bus when no Redis URL is configured", async () => {
     const savedRedis = process.env["REDIS_URI"];
     delete process.env["REDIS_URI"];
 
     try {
       const { deps, dispose } = await embedPostgresGraphs(
         { echo: buildGraph() },
-        { postgresUri: pg.url }, // no redisUri, REDIS_URI unset → in-memory queue/bus
+        { postgresUri: pg.url },
       );
 
       try {
-        expect(deps.queue).toBeInstanceOf(MemoryRunQueue);
-        expect(deps.bus).toBeInstanceOf(MemoryRunEventBus);
+        expect(deps.queue.atomicAdmission).toBe(true);
+        expect(deps.bus.latestSequence).toBeTypeOf("function");
+        expect(deps.abortChannel).toBeDefined();
         // The Postgres store is still durable and usable.
         const thread = await deps.store.threads.create();
         expect(await deps.store.threads.get(thread.thread_id)).not.toBeNull();
       } finally {
-        await dispose(); // closes only the Postgres pools — there is no Redis to tear down
+        await dispose();
       }
     } finally {
       restoreEnv("REDIS_URI", savedRedis);

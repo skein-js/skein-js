@@ -32,7 +32,7 @@ describe("generateDockerfile", () => {
     expect(out).toContain('"/app/node_modules/skein-js/dist/index.js", "start"');
     expect(out).not.toContain('"dev"');
     expect(out).toContain('"--store", "postgres"');
-    expect(out).toContain('"--queue", "redis"');
+    expect(out).not.toContain('"--queue"');
     expect(out).toContain("EXPOSE 8123");
   });
 
@@ -231,4 +231,17 @@ describe("generateCompose", () => {
     // The path is emitted as a quoted YAML scalar so unusual paths can't corrupt the document.
     expect(out).toContain('npmrc:\n    file: "/home/me/.npmrc"');
   });
+});
+
+it("pins explicit PostgreSQL mode in Compose images and omits the Redis service", () => {
+  const compose = generateCompose({ hostPort: 8123, containerPort: 8123, queue: "postgres" });
+  expect(compose).toContain("POSTGRES_URI:");
+  expect(compose).not.toContain("REDIS_URI:");
+  expect(compose).not.toMatch(/^\s*redis:/m);
+
+  for (const runtime of ["node", "bun", "deno"] as const) {
+    expect(generateDockerfile({ port: 8123, runtime, queue: "postgres" })).toContain(
+      '"--queue", "postgres"',
+    );
+  }
 });

@@ -95,6 +95,7 @@ describe("applySkeinMigrations", () => {
       "0014_run_results",
       "0015_native_admission",
       "0016_run_search",
+      "0017_postgres_runtime",
     ]);
 
     expect((await readLedger(pool)).map((row) => row.name)).toEqual([
@@ -114,6 +115,7 @@ describe("applySkeinMigrations", () => {
       "0014_run_results",
       "0015_native_admission",
       "0016_run_search",
+      "0017_postgres_runtime",
     ]);
 
     for (const table of [
@@ -124,6 +126,9 @@ describe("applySkeinMigrations", () => {
       "store_items",
       "idempotency_records",
       "deliveries",
+      "postgres_run_jobs",
+      "postgres_streams",
+      "postgres_stream_entries",
     ]) {
       expect(await tableExists(pool, table), `${table} should exist`).toBe(true);
     }
@@ -346,6 +351,7 @@ describe("applySkeinMigrations", () => {
       "0014_run_results",
       "0015_native_admission",
       "0016_run_search",
+      "0017_postgres_runtime",
     ]);
 
     const ledger = await readLedger(pool);
@@ -366,6 +372,7 @@ describe("applySkeinMigrations", () => {
       "0014_run_results",
       "0015_native_admission",
       "0016_run_search",
+      "0017_postgres_runtime",
     ]);
     // The pre-existing row is untouched, so 0001_init was not re-applied.
     expect(ledger[0]).toEqual(legacyRow);
@@ -449,6 +456,7 @@ describe("applySkeinMigrations", () => {
       "0014_run_results",
       "0015_native_admission",
       "0016_run_search",
+      "0017_postgres_runtime",
     ]);
   });
 });
@@ -488,7 +496,10 @@ describe("PostgresSkeinStore.migrate", () => {
       // Genuine stored ties exercise the query's ID sort after the creation-time index prefix.
       await pool.query("UPDATE runs SET created_at=$1,updated_at=$1", ["2026-11-01T00:00:00Z"]);
       const before = await Promise.all(identifiers.map(({ run_id }) => store.runs.get(run_id)));
-      expect(await applySkeinMigrations(pool)).toEqual(["0016_run_search"]);
+      expect(await applySkeinMigrations(pool)).toEqual([
+        "0016_run_search",
+        "0017_postgres_runtime",
+      ]);
       await store.migrate();
       expect(await applySkeinMigrations(pool)).toEqual([]);
       expect(await Promise.all(identifiers.map(({ run_id }) => store.runs.get(run_id)))).toEqual(
@@ -544,7 +555,11 @@ describe("PostgresSkeinStore.migrate", () => {
       "INSERT INTO deliveries(delivery_id,run_id,thread_id,url,payload,run_status,status,next_attempt_at,expires_at) VALUES('existing-delivery','existing-run','existing-thread','https://receiver.example/old',$1::jsonb,'success','pending',now(),now()+interval '1 day')",
       [JSON.stringify({ answer: "owed" })],
     );
-    expect(await applySkeinMigrations(pool)).toEqual(["0015_native_admission", "0016_run_search"]);
+    expect(await applySkeinMigrations(pool)).toEqual([
+      "0015_native_admission",
+      "0016_run_search",
+      "0017_postgres_runtime",
+    ]);
     const store = await PostgresSkeinStore.connect(url);
 
     try {

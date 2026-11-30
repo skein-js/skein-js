@@ -19,6 +19,7 @@ import type { PoolClient } from "pg";
 
 interface NativePostgresDeps {
   pageLimit(limit?: number): number;
+  postgresOwned(): boolean;
   transaction<T>(operation: (client: PoolClient) => Promise<T>, signal?: AbortSignal): Promise<T>;
   insertRun(client: PoolClient, input: RunCreate): Promise<Run>;
   settle(client: PoolClient, runId: string, final: RunSettlement): Promise<SettledRun>;
@@ -84,13 +85,14 @@ async function dispatch(
   client: PoolClient,
   run: Run,
   kind: "run" | "cancel",
+  postgresOwned: boolean,
   action?: "interrupt" | "rollback",
 ): Promise<void> {
   await client.query(
-    `INSERT INTO native_dispatches(run_id,thread_id,kind,action,not_before)
-SELECT run_id,thread_id,$2,$3,CASE WHEN $2='run' THEN COALESCE((kwargs->>'queue_not_before')::timestamptz,now()) ELSE now() END FROM runs WHERE run_id=$1
+    `INSERT INTO native_dispatches(run_id,thread_id,kind,action,not_before,postgres_owned)
+SELECT run_id,thread_id,$2,$3,CASE WHEN $2='run' THEN COALESCE((kwargs->>'queue_not_before')::timestamptz,now()) ELSE now() END,$4 FROM runs WHERE run_id=$1
 ON CONFLICT(run_id) DO UPDATE SET kind=excluded.kind,action=excluded.action,not_before=excluded.not_before,token=NULL,lease_until=NULL,dispatched=false`,
-    [run.run_id, kind, action ?? null],
+    [run.run_id, kind, action ?? null, postgresOwned],
   );
 }
 
@@ -160,6 +162,7 @@ EXISTS(SELECT 1 FROM native_resume_reservations WHERE expected_run_id=$1) AS res
               client,
               settled.run,
               "cancel",
+              deps.postgresOwned(),
               prepared.multitask_strategy === "rollback" ? "rollback" : "interrupt",
             );
         }
@@ -173,7 +176,7 @@ EXISTS(SELECT 1 FROM native_resume_reservations WHERE expected_run_id=$1) AS res
             [input.expectedRunId, run.run_id],
           );
         input.signal?.throwIfAborted();
-        await dispatch(client, run, "run");
+        await dispatch(client, run, "run", deps.postgresOwned());
         input.signal?.throwIfAborted();
         return record(client, input, run);
       }, input.signal),
@@ -199,7 +202,7 @@ created_at::text,updated_at::text FROM runs WHERE run_id=$1`,
             ...(input.delivery ? { delivery: input.delivery } : {}),
           });
           if (settled.run?.status === "cancelled")
-            await dispatch(client, settled.run, "cancel", input.action);
+            await dispatch(client, settled.run, "cancel", deps.postgresOwned(), input.action);
         }
 
         return record(client, input, run);
@@ -217,9 +220,9 @@ created_at::text,updated_at::text FROM runs WHERE run_id=$1`,
 
         const { rows } = await client.query<DispatchRow>(
           `SELECT run_id,thread_id,kind,action,not_before FROM native_dispatches
-WHERE kind='cancel' AND NOT dispatched AND (lease_until IS NULL OR lease_until<=$1::timestamptz)
+WHERE kind='cancel' AND postgres_owned=$3 AND NOT dispatched AND (lease_until IS NULL OR lease_until<=$1::timestamptz)
 ORDER BY lease_until NULLS FIRST,run_id LIMIT $2 FOR UPDATE SKIP LOCKED`,
-          [query.now, limit],
+          [query.now, limit, deps.postgresOwned()],
         );
 
         if (rows.length < limit) {
@@ -229,9 +232,9 @@ ORDER BY lease_until NULLS FIRST,run_id LIMIT $2 FOR UPDATE SKIP LOCKED`,
             `SELECT d.run_id,d.thread_id,d.kind,d.action,d.not_before FROM runs r
 JOIN native_dispatches d ON d.run_id=r.run_id
 WHERE r.status IN ('pending','running') AND d.kind='run'
-AND (d.lease_until IS NULL OR d.lease_until<=$1::timestamptz)
+AND d.postgres_owned=$3 AND (d.lease_until IS NULL OR d.lease_until<=$1::timestamptz)
 ORDER BY r.created_at,r.run_id LIMIT $2 FOR UPDATE OF d SKIP LOCKED`,
-            [query.now, limit - rows.length],
+            [query.now, limit - rows.length, deps.postgresOwned()],
           );
           rows.push(...active.rows);
         }

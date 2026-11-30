@@ -1,8 +1,7 @@
 # Deploy on Railway
 
-**Postgres and Redis are required for Skein’s standard production server.** Create both database
-services in the same Railway project and environment as your app, then deploy a prebuilt Skein
-image.
+Create Postgres in the Railway project and environment for your prebuilt Skein image.
+Follow the Redis steps if you want Redis for queues and streams.
 
 Everything platform-agnostic — environment variables, pool sizing, probes, scaling caveats — is in
 [deploy.md](./deploy.md).

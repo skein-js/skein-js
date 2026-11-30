@@ -292,7 +292,8 @@ export function createCronScheduler(
 
     // After the commit, deliberately. A failure here leaves a `pending` run row that the sweep
     // re-enqueues — which is the whole point of committing the claim and the run together.
-    await deps.queue.enqueue({ run_id: claimed.run.run_id, thread_id: claimed.run.thread_id });
+    if (!deps.queue.atomicAdmission)
+      await deps.queue.enqueue({ run_id: claimed.run.run_id, thread_id: claimed.run.thread_id });
     return { outcome: "fired", runId: claimed.run.run_id };
   };
 
@@ -411,7 +412,7 @@ export function createCronScheduler(
       }
     }
 
-    summary.requeued = await sweepUnqueuedRuns(now, justEnqueued);
+    if (!deps.queue.atomicAdmission) summary.requeued = await sweepUnqueuedRuns(now, justEnqueued);
     // Read after the fires, so it reports the backlog that remains rather than the one just cleared.
     summary.lagMs = await deps.store.crons.maxOverdueMs(deps.clock().toISOString());
     return summary;

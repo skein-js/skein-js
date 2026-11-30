@@ -1,20 +1,23 @@
 ---
 title: Deploy a self-hosted LangGraph.js server
-description: Deploy skein-js with Postgres and Redis on your infrastructure, or choose SQLite for a local Node application. Use the same LangGraph.js graphs and protocol.
+description: Deploy skein-js with Postgres and optional Redis on your infrastructure, or choose SQLite for a local Node application. Use the same LangGraph.js graphs and protocol.
 ---
 
 # Deploy anywhere
 
-**Postgres and Redis are required for Skein’s standard production server.** Postgres stores threads,
-runs, and LangGraph checkpoints. Redis powers background jobs and stream replay. Provision both
-before starting the server, then set `POSTGRES_URI` and `REDIS_URI` in its environment.
+**Postgres is the only required datastore for a shared Skein server.** Set `POSTGRES_URI` to
+store threads, runs, checkpoints, queued jobs, and replayable events in Postgres. Setting
+`REDIS_URI` selects Redis for queues and streams unless you explicitly pass `--queue postgres`.
+
+Run `skein up --queue postgres` to try the PostgreSQL-only topology through Docker Compose. Bare
+`skein up` starts the Compose stack with Redis.
 
 ## Choose a deployment
 
-| Option                | Use it for                                            | Storage and host                                                           |
-| --------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Shared server**     | Web/API clients and workers spanning instances        | Postgres for resources/checkpoints; Redis for a shared queue and streaming |
-| **Local application** | Desktop apps, CLI tools, daemons, or one Node process | One exclusively owned SQLite file through `@skein-js/local`                |
+| Option                | Use it for                                            | Storage and host                                                                |
+| --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **Shared server**     | Web/API clients and workers spanning instances        | Postgres for resources, checkpoints, queues, and streaming, with optional Redis |
+| **Local application** | Desktop apps, CLI tools, daemons, or one Node process | One exclusively owned SQLite file through `@skein-js/local`                     |
 
 For the SQLite option, follow [local deployment](./local-deployment.md). It supports Node 22.14+ within 22.x, 24 and 26;
 Electron and Tauri hosts package the same engine and use the existing protocol. Models and tools
@@ -25,8 +28,7 @@ The rest of this page covers the **server image and shared-service deployment**.
 **Deploy your LangGraph.js graphs anywhere you can run a container — or just Node.** skein has no `skein deploy` and
 no control plane — that's the point ([roadmap.md](./roadmap.md) lists it as an explicit non-goal).
 What it ships instead is an ordinary OCI image: `skein build` bundles your TypeScript graphs to plain
-JS and produces a Docker image that needs a Postgres, a Redis, and two environment variables. Nothing
-about it is specific to any host.
+JS and produces a Docker image that starts with `POSTGRES_URI`. Add `REDIS_URI` to use Redis for queueing and streams.
 
 Production artifacts can run on Node, Bun, or Deno. Node 26 LTS is the default and uses Express. Bun and
 Deno use the Web-standard `@skein-js/fetch` adapter and their native HTTP servers. Select one in
@@ -230,7 +232,7 @@ rsync -a .skein/build/ server:/srv/skein/
 
 # on the server
 cd /srv/skein && npm install --omit=dev
-export POSTGRES_URI=postgres://… REDIS_URI=redis://…
+export POSTGRES_URI=postgres://…
 npx skein start                      # or: node node_modules/skein-js/dist/index.js start
 ```
 
@@ -255,8 +257,7 @@ build` drops a file `env` from the config for that reason. The ambient environme
 both, which is what the `export` above relies on.
 
 `skein start` serves the artifact and is the same entrypoint the image uses — the container's `CMD` is
-literally `node /app/node_modules/skein-js/dist/index.js start --store postgres --queue redis --host
-0.0.0.0`. `skein-js` is pinned into the artifact's own dependencies, so the install above puts the CLI
+`node /app/node_modules/skein-js/dist/index.js start --store postgres --host 0.0.0.0` by default. `skein-js` is pinned into the artifact's own dependencies, so the install above puts the CLI
 on the box with it.
 
 Four differences from the containerised path:
@@ -264,9 +265,8 @@ Four differences from the containerised path:
 - **It binds `127.0.0.1` by default**, where the image passes `--host 0.0.0.0`. That default is right
   behind a reverse proxy on the same machine and wrong if something else must reach it directly — the
   image overrides it because a container is already isolated.
-- **`--store postgres --queue redis` are the defaults**, so a bare `skein start` reaches for both and
-  fails with an actionable error if `POSTGRES_URI` / `REDIS_URI` are missing. There is no in-memory
-  production mode.
+- **`--store postgres` is the default.** The queue follows the merged configuration. Use
+  `--queue postgres` to pin PostgreSQL or `--queue redis` to require Redis.
 - **The port is 8123**, not `dev`'s 2024, and `PORT` from the environment wins over the default.
 - **Bun and Deno need `--runtime`.** The artifact records which runtime it was built for and refuses
   to start under a different one. Node needs no flag.
@@ -301,16 +301,15 @@ already has — it cannot install one. If it's missing, boot fails with an error
 | Railway              | ⚠️ use the **pgvector template**, not the default Postgres |
 | `postgres:16` image  | ❌ — use `pgvector/pgvector:pg16`                          |
 
-### 2. A Redis
+### 2. Redis, if selected
 
 Set `REDIS_URI` to a writable Redis protocol endpoint. Use `redis://` or `rediss://` according to
 the provider’s TLS settings. BullMQ and the event bus use persistent Redis connections, so choose
 the TCP endpoint when a provider also offers an HTTP API. Use a single-shard endpoint and set
 `maxmemory-policy noeviction` or disable eviction in the provider’s settings to protect queued jobs.
 
-The production image and standard `skein start` use `--queue redis`. In-code
-[`embedPostgresGraphs`](./embedding.md#going-to-production) can use a process-local queue and bus
-when you omit Redis, which limits that arrangement to one instance.
+An explicit `--queue redis` requires a Redis URI. In code, use `redisUri`, `REDIS_URI`, or an
+explicit `queue` override with [`embedPostgresGraphs`](./embedding.md#going-to-production).
 
 ### 3. The port
 
@@ -350,8 +349,13 @@ skein opens **three** Postgres pools per instance: one for protocol resources, o
 for:
 
 ```text
-max connections ≈ 3 × PG_POOL_MAX × instances
+max connections ≈ (3 × PG_POOL_MAX + listener connections per instance) × instances
 ```
+
+PostgreSQL-only mode adds one dedicated listener connection per API or worker process. Use a direct
+connection or a session-mode pooler for `POSTGRES_URI`. The listener and the existing advisory locks
+require a stable database session. The query pools also handle queue claims and replay traffic in
+this mode.
 
 Check that against your database's limit — this is the most common way to exhaust a small managed
 Postgres once autoscaling kicks in. `PG_POOL_MAX=5` is a sane starting point.
@@ -526,13 +530,13 @@ platforms that scale to zero, this is paid on the first request after an idle pe
 
 ## Scaling past one instance
 
-With Postgres and Redis, replicas share state and streams — a client can join a run executing on
+With either queue backend, replicas share state and streams — a client can join a run executing on
 another instance, rolling deploys are safe, **and the run semantics hold across instances**. No session
 affinity or single-instance restriction is needed for any of it:
 
 - **Cancellation** crosses instances. `POST …/runs/{id}/cancel` routed to instance B stops a run
   executing on instance A: the run row is settled immediately (which is what makes the cancel durable),
-  and the _signal to stop now_ travels over a Redis pub/sub channel to whichever instance is executing
+  and the wakeup travels over PostgreSQL notifications or Redis pub/sub to whichever instance is executing
   it. Delivery is best-effort by design — a dropped message costs promptness, never correctness.
 - **One-active-run-per-thread** is decided by Postgres, not by a lock in one process:
   `multitask_strategy: "reject"` is an atomic check-and-insert, so two instances racing the same thread
@@ -553,10 +557,22 @@ same split LangGraph Platform makes (Postgres for rows and exclusivity, Redis fo
 **Budget for it.** Each _concurrently-executing_ run holds one connection from a dedicated pool for the
 run's duration — the same trade LangGraph Platform makes. See [Connection budget](#connection-budget).
 
-The one remaining caveat is utilization, not correctness: a queued run waiting for a busy thread still
-occupies a worker slot, so a burst of `enqueue` runs on one thread can crowd out other threads' work.
-Tracked as per-thread partitioned dispatch on the [roadmap](./roadmap.md). See
-[runs-and-redis.md](./runs-and-redis.md).
+The PostgreSQL queue claims eligible work per thread. A delayed job becomes eligible at its due time.
+A retrying head keeps later jobs on that thread behind it, while other threads can use the worker.
+
+### Switching an existing deployment from Redis
+
+1. Pause new run intake and cron triggers. Keep Redis and its existing workers running.
+2. Account for waiting, active, delayed, and retrying jobs. Let them finish on Redis or explicitly
+   cancel the ones you intend to discard and confirm their terminal status. Use the existing run
+   cancellation API so the run record and its queue lifecycle agree.
+3. Stop the old API and worker processes. Switch all participants to PostgreSQL together and then
+   resume intake and cron. The database already contains the threads, checkpoints, and webhook outbox.
+4. Have clients fetch current run and thread state and reconnect with fresh stream cursors. Retained
+   Redis events expire in Redis.
+
+Use the same drain procedure in reverse if you roll back after admitting PostgreSQL jobs. Regenerate
+old images whose startup command explicitly contains `--queue redis`.
 
 ## Streaming through proxies (SSE)
 
@@ -582,8 +598,7 @@ per-run limits.
 
 Your hosting platform or proxy can still close an SSE connection when its HTTP request timeout expires.
 
-Clients reconnect with `Last-Event-ID` and skein replays missed frames from a Redis stream (kept for
-an hour), so a dropped connection is recoverable. See [streaming.md](./streaming.md).
+Clients reconnect with `Last-Event-ID` and Skein replays retained frames from the configured backend, so a dropped connection is recoverable. See [streaming.md](./streaming.md).
 
 ## Verify a deployment
 
@@ -622,12 +637,12 @@ RUN=$(curl -fsS -X POST "$BASE/threads/$THREAD/runs" \
 # Repeat until status is "success" for this run.
 curl -fsS "$BASE/threads/$THREAD/runs/$RUN"
 
-# 5. After the run succeeds, replay its retained values frames from Redis.
+# 5. After the run succeeds, replay its retained values frames.
 curl -fsSN "$BASE/threads/$THREAD/runs/$RUN/stream"
 ```
 
 Run the background check while the service has no other traffic. If the run stays in `pending` or
-`running`, check the worker logs for Redis connection or authentication errors and confirm the
+`running`, check the worker logs for datastore connection or authentication errors and confirm the
 platform keeps a worker running between requests.
 
 ## Environment variables
@@ -646,13 +661,7 @@ or `REDIS_URL`, map those values to `POSTGRES_URI` and `REDIS_URI` respectively.
 See [performance tuning](./performance.md#every-knob) for optional settings and their defaults,
 including run concurrency, run timeouts, and the shutdown grace period.
 
-Two notes specific to the container:
-
-- The in-memory bus knobs (`SKEIN_MEMORY_BUS_*`) are **not** reachable from this image — `skein start`
-  rejects `--queue memory`. They apply on the embedded path (`embedPostgresGraphs` with no `REDIS_URI`)
-  and under `skein dev`; see [embedding.md](./embedding.md#going-to-production).
-- `PG_POOL_MAX` is per pool and skein opens **three** per instance, so budget three times your setting against
-  the database's own connection cap — per replica.
+See the [connection budget](#connection-budget) before scaling replica counts.
 
 ## Compatibility assets and diagnostics
 
@@ -661,7 +670,7 @@ Ship the whole artifact; production does not need TypeScript sources or the deve
 After building, test your custom routes and UI assets from the artifact without the source tree,
 and check the generated API reference. See [configuration compatibility](./langgraph-cli-compat.md#graph-ui-and-custom-http-applications).
 
-Use Redis thread events for reconnect across API instances. SQLite and memory event replay are
+Use PostgreSQL or Redis thread events to reconnect across API instances. SQLite and memory event replay are
 process-local, even when SQLite resource rows and checkpoints persist. Monitoring remains host-owned:
 configure an OpenTelemetry reader before exposing `/metrics`, and use the storage endpoint for exact
 checkpoint payload accounting. See [diagnostics](./observability.md#http-diagnostics).

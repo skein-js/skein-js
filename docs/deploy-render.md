@@ -1,7 +1,7 @@
 # Deploy on Render
 
-**Postgres and Redis are required for Skein’s standard production server.** On Render, use
-Render Postgres and Key Value alongside a web service that runs your prebuilt Skein image.
+Use Render Postgres alongside the web service that runs your prebuilt Skein image.
+Follow the Key Value steps if you want Redis for queues and streams.
 
 Everything platform-agnostic — environment variables, pool sizing, probes, scaling caveats — is in
 [deploy.md](./deploy.md).

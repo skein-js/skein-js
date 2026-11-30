@@ -50,7 +50,7 @@ Choose an adoption path:
 
 You deploy and maintain the server or local application, storage, credentials, backups, and
 application access policy. The default development server needs no database; choose durable storage
-for deployment. SQLite suits a single local Node owner; Postgres and Redis suit shared services.
+for deployment. SQLite suits a single local Node owner. Postgres with optional Redis supports shared services.
 See [deployment choices](./deploy.md#choose-a-deployment).
 
 <span id="the-licensing-part-plainly"></span>

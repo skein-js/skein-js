@@ -57,6 +57,7 @@ async function prepareArtifact(
   context: ConfigContext,
   runtime: ResolvedRuntimeSelection,
   extraAssets: Array<{ name: string; contents: string }> = [],
+  queue?: "postgres" | "redis",
 ): Promise<string> {
   const outDir = path.join(context.configDir, ARTIFACT_SUBDIR);
   console.log("skein: bundling graphs into a production artifact…");
@@ -68,7 +69,7 @@ async function prepareArtifact(
   });
   writeFileSync(
     path.join(outDir, DOCKERFILE_NAME),
-    renderDockerfile(context, CONTAINER_PORT, runtime),
+    renderDockerfile(context, CONTAINER_PORT, runtime, queue),
   );
   writeFileSync(path.join(outDir, DOCKERIGNORE_NAME), generateDockerignore());
   for (const asset of extraAssets) writeFileSync(path.join(outDir, asset.name), asset.contents);
@@ -81,12 +82,14 @@ function renderDockerfile(
   { config }: ConfigContext,
   port: number,
   runtime: ResolvedRuntimeSelection,
+  queue?: "postgres" | "redis",
 ): string {
   return generateDockerfile({
     nodeVersion: config.node_version,
     runtime: runtime.name,
     runtimeVersion: runtime.version,
     dockerfileLines: config.dockerfile_lines,
+    queue,
     port,
   });
 }
@@ -251,6 +254,7 @@ export async function runBuild(options: BuildCommandOptions): Promise<void> {
 }
 
 export interface UpCommandOptions extends RuntimeSelectionOptions {
+  queue?: "postgres" | "redis";
   config: string;
   port: number;
   host: string;
@@ -260,6 +264,7 @@ export interface UpCommandOptions extends RuntimeSelectionOptions {
 
 /** `skein up` — bundle into an artifact, then bring up app (built from it) + Postgres + Redis. */
 export async function runUp(options: UpCommandOptions): Promise<void> {
+  const queue = options.queue ?? "redis";
   const context = await loadConfigContext(options.config);
   const runtime = resolveRuntimeSelection(context.config, options);
   const npmrcPath = resolveNpmrcSecret(options.npmrc);
@@ -269,17 +274,23 @@ export async function runUp(options: UpCommandOptions): Promise<void> {
   let artifactDir: string;
 
   try {
-    artifactDir = await prepareArtifact(context, runtime, [
-      {
-        name: COMPOSE_NAME,
-        contents: generateCompose({
-          hostPort: options.port,
-          host: options.host,
-          containerPort: CONTAINER_PORT,
-          npmrcPath,
-        }),
-      },
-    ]);
+    artifactDir = await prepareArtifact(
+      context,
+      runtime,
+      [
+        {
+          name: COMPOSE_NAME,
+          contents: generateCompose({
+            hostPort: options.port,
+            host: options.host,
+            containerPort: CONTAINER_PORT,
+            npmrcPath,
+            queue,
+          }),
+        },
+      ],
+      queue,
+    );
   } catch (error) {
     console.error(`skein: ${describeError(error)}`);
     process.exitCode = 1;
@@ -287,7 +298,7 @@ export async function runUp(options: UpCommandOptions): Promise<void> {
   }
 
   console.log(
-    `skein: bringing up the stack (app + Postgres + Redis) on http://${options.host}:${options.port}…`,
+    `skein: bringing up the stack (app + Postgres${queue === "redis" ? " + Redis" : ""}) on http://${options.host}:${options.port}…`,
   );
   const result = await runToCompletion(
     "docker",

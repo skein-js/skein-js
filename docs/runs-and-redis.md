@@ -1,8 +1,8 @@
 # Runs & Redis
 
 Choose a queue for background runs and configure concurrency for your deployment. Use memory
-while developing, SQLite for one local Node owner, and Redis when workers or streaming clients span
-server instances. For submitting individual runs, start with [Runs](./runs.md).
+while developing, SQLite for one local Node owner, and PostgreSQL or Redis when workers or
+streaming clients span server instances. For submitting individual runs, start with [Runs](./runs.md).
 
 `@skein-js/redis` supplies the queue and cross-instance event delivery. It is not a graph checkpointer;
 Postgres or another configured saver holds checkpoint history.
@@ -22,11 +22,11 @@ submitting another run.
 
 ## Queue drivers
 
-| Deployment                        | Queue  | Recovery                                                   |
-| --------------------------------- | ------ | ---------------------------------------------------------- |
-| Development and isolated tests    | Memory | Pending queue work is process-local                        |
-| One local Node owner              | SQLite | Unclaimed jobs survive; abandoned attempts become failures |
-| Shared server or multiple workers | Redis  | Delayed jobs survive and stalled work can be redelivered   |
+| Deployment                        | Queue               | Recovery                                                   |
+| --------------------------------- | ------------------- | ---------------------------------------------------------- |
+| Development and isolated tests    | Memory              | Pending queue work is process-local                        |
+| One local Node owner              | SQLite              | Unclaimed jobs survive; abandoned attempts become failures |
+| Shared server or multiple workers | PostgreSQL or Redis | Delayed jobs survive and stalled work can be redelivered   |
 
 Choose the matching store/queue configuration in your CLI or embedding helper. An `after_seconds`
 delay starts work no earlier than its due time. Its survival across restart depends on the selected
@@ -49,6 +49,13 @@ queue, as described below. Make external effects idempotent when retries are pos
   does not replay their input or resume checkpoints automatically. The application decides.
 - Live stream frames stay in memory. This is a Node 22/24/26 option for local apps and single-owner
   services, with no distributed worker support. See [local deployment](./local-deployment.md).
+
+### PostgreSQL (shared servers)
+
+The PostgreSQL queue commits each job with its run. Workers share durable leases, keep retries at
+the head of their thread, and continue from an attributable checkpoint after a worker exits.
+PostgreSQL also holds replayable run and thread events. Set `POSTGRES_URI` and omit `REDIS_URI`
+to use this mode. See the [shared deployment guide](./deploy.md) for backend selection and cutover.
 
 ### `@skein-js/redis` (shared servers)
 

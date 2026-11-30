@@ -773,7 +773,7 @@ export function createRunService(ctx: ProtocolContext): RunService {
    * kept in this process would be lost the moment the request that created it returned.
    */
   const enqueueBackgroundRun = async (run: Run, afterSeconds?: number): Promise<Run> => {
-    if (admissionReplays.has(run)) return run;
+    if (admissionReplays.has(run) || deps.queue.atomicAdmission) return run;
     const stored = admittedRuns.has(run) ? await deps.store.runs.getKwargs(run.run_id) : null;
 
     const delayMs = stored?.queue_not_before

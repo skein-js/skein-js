@@ -37,6 +37,8 @@ export interface DockerfileOptions {
   dockerfileLines?: readonly string[];
   /** Port the server binds inside the container. */
   port: number;
+  /** Compose may pin a queue even when the graph provides an inline Redis URI. */
+  queue?: "postgres" | "redis";
 }
 
 /**
@@ -106,17 +108,32 @@ export function generateDockerfile(options: DockerfileOptions): string {
           // matter how well it is serving. Same reason the compatibility probe below carries none.
           `deno eval "const r=Number(Deno.env.get('PORT'));const p=Number.isInteger(r)&&r>=0&&r<=65535?r:${port};fetch('http://127.0.0.1:'+p+'/ok').then(r=>Deno.exit(r.ok?0:1)).catch(()=>Deno.exit(1))"`;
 
-  const command =
-    runtime === "node"
-      ? // No `--runtime node`: node is already the default, and the artifact pins `skein-js` to the
-        // CLI's *published* version — so a flag added in an unreleased commit would make every Node
-        // image built from that commit die on `error: unknown option '--runtime'` before serving. Only
-        // the two runtimes that genuinely need selecting pass it, which confines that coupling to the
-        // preview targets instead of breaking the default one.
-        `["node", "/app/node_modules/skein-js/dist/index.js", "start", "--store", "postgres", "--queue", "redis", "--host", "0.0.0.0"]`
-      : runtime === "bun"
-        ? `["bun", "/app/node_modules/skein-js/dist/index.js", "start", "--runtime", "bun", "--store", "postgres", "--queue", "redis", "--host", "0.0.0.0"]`
-        : `["deno", "run", "--allow-net", "--allow-env", "--allow-read=/app", "--allow-sys", "--allow-ffi=/app/node_modules", "/app/node_modules/skein-js/dist/index.js", "start", "--runtime", "deno", "--store", "postgres", "--queue", "redis", "--host", "0.0.0.0"]`;
+  const launcher =
+    runtime === "deno"
+      ? [
+          "deno",
+          "run",
+          "--allow-net",
+          "--allow-env",
+          "--allow-read=/app",
+          "--allow-sys",
+          "--allow-ffi=/app/node_modules",
+        ]
+      : [runtime];
+
+  const argumentsForStart = [
+    ...launcher,
+    "/app/node_modules/skein-js/dist/index.js",
+    "start",
+    ...(runtime === "node" ? [] : ["--runtime", runtime]),
+    "--store",
+    "postgres",
+    ...(options.queue ? ["--queue", options.queue] : []),
+    "--host",
+    "0.0.0.0",
+  ];
+
+  const command = `[${argumentsForStart.map((item) => JSON.stringify(item)).join(", ")}]`;
 
   const user = runtime === "node" ? "node" : runtime === "bun" ? "bun" : "deno";
 
@@ -178,7 +195,7 @@ export function generateDockerfile(options: DockerfileOptions): string {
     `USER ${user}`,
     ...dockerfileLines,
     ``,
-    `# Serve the compiled artifact against Postgres + Redis (POSTGRES_URI / REDIS_URI from the env).`,
+    `# Serve the compiled artifact against Postgres (POSTGRES_URI, with optional REDIS_URI).`,
     `# No --port: the server binds $PORT when the platform injects one (Railway/Fly/Render/Cloud Run),`,
     `# else \`skein start\`'s default — the port EXPOSEd above, so a bare \`docker run -p ${port}:${port}\``,
     `# works too.`,

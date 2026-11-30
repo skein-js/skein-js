@@ -8,12 +8,12 @@ description: Choose memory for development, SQLite for local apps, or Postgres w
 Choose storage for the lifetime and deployment of your project. Your graph can continue using
 LangGraph's `getStore()` interface when you change the backend.
 
-| Your project                                | Choose              | What to verify                                                      |
-| ------------------------------------------- | ------------------- | ------------------------------------------------------------------- |
-| Development or isolated tests               | Memory              | Graph behavior; development snapshots are not production durability |
-| Desktop app, CLI, daemon, or one Node owner | SQLite              | Reopen the same file and read the thread, checkpoints, and memory   |
-| Shared server                               | Postgres            | Resources and checkpoints survive restart                           |
-| Multiple server instances                   | Postgres plus Redis | Queueing and stream observation work across instances               |
+| Your project                                | Choose                          | What to verify                                                      |
+| ------------------------------------------- | ------------------------------- | ------------------------------------------------------------------- |
+| Development or isolated tests               | Memory                          | Graph behavior; development snapshots are not production durability |
+| Desktop app, CLI, daemon, or one Node owner | SQLite                          | Reopen the same file and read the thread, checkpoints, and memory   |
+| Shared server                               | Postgres                        | Resources and checkpoints survive restart                           |
+| Multiple server instances                   | Postgres or Postgres plus Redis | Queueing and stream observation work across instances               |
 
 SQLite supports text/filter search. Semantic indexing uses Postgres with pgvector or an external
 store. Start with [SQLite embedding](./local-deployment.md), [Postgres deployment](./deploy.md), or
@@ -35,15 +35,11 @@ expected outcomes and local crash-recovery limits.
 
 ## Drivers
 
-### `@skein-js/storage-memory` (dev/tests — and the Redis-less production path)
+### `@skein-js/storage-memory` (dev/tests)
 
 - In-process maps; zero external dependencies.
 - Paired with an in-memory queue and a `MemorySaver` checkpointer for `skein dev`.
 - `store` semantic search falls back to a naive scan/embedding compare.
-- **Not only a dev driver.** `embedPostgresGraphs` uses this queue and event bus whenever no Redis URL
-  is configured, so its retention bounds apply to real traffic — see
-  [embedding.md](./embedding.md#going-to-production) for `SKEIN_MEMORY_BUS_MAX_FRAMES_PER_RUN` and
-  `SKEIN_MEMORY_BUS_MAX_RETAINED_RUNS`.
 
 ### `@skein-js/storage-postgres` (prod)
 
@@ -210,7 +206,7 @@ do it by hand.
 | SQLite store/queue pair          | `SqliteSaver` sharing the owned resource connection |
 
 You rarely wire these drivers by hand. [`@skein-js/runtime`](https://github.com/skein-js/skein-js/tree/main/packages/runtime) assembles the
-`PostgresSkeinStore` + `PostgresSaver` + Redis queue/bus (and their `dispose()`) for you, two ways:
+`PostgresSkeinStore` + `PostgresSaver` + a PostgreSQL or Redis queue/bus (and their `dispose()`) for you, two ways:
 **`buildRuntime`** from a `langgraph.json` (the `skein dev`/`skein up` path), and
 **`embedPostgresGraphs`** from a graph you hold in code (the durable sibling of `embedInMemoryGraphs` —
 see [embedding.md](./embedding.md#going-to-production)).

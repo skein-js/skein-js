@@ -293,8 +293,8 @@ Nothing to edit first: the `POSTGRES_URI` and `REDIS_URI` in `.env` already matc
 `build` compiles your TypeScript graphs ahead of time; `start` serves that output with no TypeScript
 toolchain in the loop. It is exactly what the production container runs.
 
-The default `start` selects Postgres and Redis for durable state, queued work, and multiple
-instances. It is one deployment option. For a desktop app, CLI, daemon, or single Node owner,
+The scaffold's `REDIS_URI` selects Redis for queued work and streaming. Remove it to use Postgres
+alone for a shared deployment. For a desktop app, CLI, daemon, or single Node owner,
 choose [SQLite](./local-deployment.md): scaffold with `--storage sqlite` to generate SQLite
 dev/start scripts without Compose. The same graphs, checkpoints, and protocol are used; the
 application decides whether to retry an abandoned attempt.

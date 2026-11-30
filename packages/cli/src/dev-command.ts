@@ -39,6 +39,7 @@ import {
   requireStudioCredentials,
   withDevUiAccessKey,
 } from "./dev-ui-auth.js";
+import { resolvePostgresQueue } from "./driver-flags.js";
 import { loadGraphsAndReportFailures } from "./graph-load-failure.js";
 import { applyProjectEnv, projectEnvPaths } from "./project-env.js";
 import { resolveRequestLog } from "./request-log.js";
@@ -61,8 +62,8 @@ export interface DevCommandOptions {
   hostExplicit?: boolean;
   /** Protocol-resource + checkpoint store: `"memory"` (default) or `"postgres"` (`POSTGRES_URI`). */
   store: StoreDriver;
-  /** Run queue + stream bus: `"memory"` (default) or `"redis"` (`REDIS_URI`). */
-  queue: QueueDriver;
+  /** Explicit queue selection. The default follows the selected store and project environment. */
+  queue?: QueueDriver;
   /** `--sqlite-path`: the SQLite database file. Resolved against the cwd; unset → `.skein/state.sqlite`. */
   sqlitePath?: string;
   /** `--concurrency`: queued runs the background worker executes at once. Unset → env → default. */
@@ -99,6 +100,7 @@ export async function runDev(options: DevCommandOptions): Promise<void> {
   // their env on first load. `loadConfig` here does not import `.ts` — that happens through vite.
   const { config, configDir } = await loadConfig({ configPath });
   await applyProjectEnv(config, configDir);
+  const queue = options.queue ?? (options.store === "postgres" ? resolvePostgresQueue() : "memory");
 
   // Resolved here, before the vite loader and the runtime exist: a bad SKEIN_SHUTDOWN_GRACE_MS
   // should fail the boot with nothing yet to tear down, rather than after the Postgres pools and
@@ -127,7 +129,7 @@ export async function runDev(options: DevCommandOptions): Promise<void> {
     configPath,
     importModule: loader.importModule,
     store: options.store,
-    queue: options.queue,
+    queue,
     sqlitePath,
     // The CLI knows its own version and the engine deliberately does not — see cli-version.ts.
     serverVersion: skeinCliVersion(),
@@ -159,9 +161,7 @@ export async function runDev(options: DevCommandOptions): Promise<void> {
   const canPersist = options.persist && runtime.snapshotState !== undefined;
 
   if (options.persist && runtime.snapshotState === undefined) {
-    console.log(
-      `skein: state persists in ${options.store}/${options.queue}; skipping .skein snapshot.`,
-    );
+    console.log(`skein: state persists in ${options.store}/${queue}; skipping .skein snapshot.`);
   }
 
   // `store.adapter` replaces the long-term store with the user's own, so its items are not in the memory

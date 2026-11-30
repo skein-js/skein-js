@@ -1,6 +1,6 @@
 // The config-free, durable counterpart to server-kit's `embedInMemoryGraphs`: bring a graph (or a map
 // of them) you already hold in code and get a `ProtocolDeps` backed by Postgres (the store + a
-// `PostgresSaver` checkpointer) and, when a Redis URL is present, a Redis run queue + event bus — a
+// `PostgresSaver` checkpointer), with PostgreSQL or Redis for queues and event buses — a
 // durable, horizontally-scalable deployment in one line, no `langgraph.json` and no CLI. Because it
 // owns pools/connections (unlike the in-memory helper's in-process drivers), it returns a `dispose()`.
 //
@@ -14,12 +14,10 @@ import { cloneLangGraphCheckpoint, SkeinBaseStore } from "@skein-js/langgraph";
 import {
   normalizeEmbeddableGraphs,
   resolveMaxPageSize,
-  resolveMemoryBusLimits,
   resolveRunConcurrency,
   resolveWebhooks,
   type EmbeddableGraph,
 } from "@skein-js/server-kit";
-import { MemoryRunEventBus, MemoryRunQueue, MemoryThreadEventBus } from "@skein-js/storage-memory";
 import type { StoreIndexConfig } from "@skein-js/storage-postgres";
 
 import {
@@ -39,13 +37,10 @@ import { RuntimeConfigError } from "./errors.js";
 export interface EmbedPostgresGraphsOptions {
   /** Postgres connection string. Defaults to `process.env.POSTGRES_URI`; throws if neither is set. */
   postgresUri?: string;
-  /**
-   * Redis connection string. Defaults to `process.env.REDIS_URI`. When **absent**, the run queue and
-   * event bus fall back to in-memory — a single durable instance: state survives a restart, but the
-   * run queue is process-local and streaming is not fanned across instances, so it is **not
-   * horizontally scalable**. Set a Redis URL to run more than one instance.
-   */
+  /** Redis connection string, taking precedence over a nonblank REDIS_URI. */
   redisUri?: string;
+  /** Pin a backend. Defaults to Redis when a Redis URI is provided, otherwise PostgreSQL. */
+  queue?: "postgres" | "redis";
   /**
    * pgvector semantic-search config for the long-term store — a resolved embedder (`dims` + `embed`).
    * Omitted → store search falls back to naive text matching.
@@ -121,7 +116,7 @@ export interface EmbeddedPostgresRuntime {
  * ```
  *
  * Postgres is required (`POSTGRES_URI` or `options.postgresUri`). Redis is optional — see
- * {@link EmbedPostgresGraphsOptions.redisUri} for the single-instance caveat when it's omitted.
+ * {@link EmbedPostgresGraphsOptions.queue} to select a backend explicitly.
  */
 export async function embedPostgresGraphs(
   graphs: GraphResolver | Record<string, EmbeddableGraph>,
@@ -172,7 +167,14 @@ export async function embedPostgresGraphs(
         : {}),
     };
 
-    const { store, checkpointer, inspectThreadStorage, threadExecutionGate } =
+    const redisUrl =
+      blankToUndefined(options.redisUri) ?? blankToUndefined(process.env["REDIS_URI"]);
+
+    const backend = options.queue ?? (redisUrl ? "redis" : "postgres");
+    if (backend === "redis" && !redisUrl)
+      throw new RuntimeConfigError('The "redis" driver requires redisUri or REDIS_URI to be set.');
+
+    const { store, checkpointer, inspectThreadStorage, threadExecutionGate, postgresRunDrivers } =
       await connectPostgresStore({
         // A blank explicit URI is treated as "not provided" so it falls through to `requireEnv` and gets
         // the actionable RuntimeConfigError, rather than an opaque `pg` error from connecting to "".
@@ -181,6 +183,7 @@ export async function embedPostgresGraphs(
         ttl: options.ttl,
         threadTtl: options.threadTtl,
         connectionOptions,
+        postgresQueue: backend === "postgres",
         // Validates an explicit value the same way the env path validates SKEIN_MAX_PAGE_SIZE.
         maxPageSize: resolveMaxPageSize(options.maxPageSize),
         runConcurrency: resolveRunConcurrency(),
@@ -197,44 +200,14 @@ export async function embedPostgresGraphs(
       startStoreTtlSweeper(swept, options.ttl, disposers);
     }
 
-    // Redis is optional; a blank URI counts as absent. When it is, warn — a silent downgrade to a
-    // process-local queue is a footgun for a helper people reach for to deploy (see the redisUri doc).
-    const redisUrl =
-      blankToUndefined(options.redisUri) ?? blankToUndefined(process.env["REDIS_URI"]);
-
-    if (!redisUrl) {
-      console.warn(
-        "skein: embedPostgresGraphs has no Redis URL (redisUri / REDIS_URI) — using an in-memory run " +
-          "queue + event bus. State is durable in Postgres, but this is a single instance: the queue is " +
-          "process-local and streaming isn't fanned across instances. Set a Redis URL to scale out.",
-      );
-    }
-
-    // No Redis means the in-memory bus in production. Bound it from the environment rather than
-    // leaving it at the constructor defaults — this is the path a Postgres-only deployment runs on,
-    // and it is the one that has to survive weeks of uptime.
-    // Signing keys reach this path from the environment, exactly as they do for `embedInMemoryGraphs`
-    // and for the `langgraph.json` path. Without it a host that sets `SKEIN_WEBHOOK_SECRET` and
-    // follows the docs sends **unsigned** callbacks and cannot tell — an explicit `overrides.webhooks`
-    // still wins, since it is spread last onto `deps`.
     const webhooks = options.overrides?.webhooks ?? resolveWebhooks(undefined);
 
-    const { queue, bus, threadBus, deliveryQueue, abortChannel } = redisUrl
-      ? connectRedisQueue({
-          url: redisUrl,
-          disposers,
-          ...(webhooks ? { webhooks } : {}),
-        })
-      : {
-          queue: new MemoryRunQueue(),
-          bus: new MemoryRunEventBus(resolveMemoryBusLimits()),
-          threadBus: new MemoryThreadEventBus(),
-          // Without Redis there is nowhere durable to hold a retry, so the delivery worker polls the
-          // outbox instead. Callbacks are still never *lost* — the row is written in the run's
-          // transaction — but a retry still waiting when the process exits does not survive it.
-          deliveryQueue: undefined,
-          abortChannel: undefined,
-        };
+    const drivers: Pick<
+      ProtocolDeps,
+      "queue" | "bus" | "threadBus" | "deliveryQueue" | "abortChannel"
+    > = postgresRunDrivers ?? connectRedisQueue({ url: redisUrl!, disposers, webhooks });
+
+    const { queue, bus, threadBus, deliveryQueue, abortChannel } = drivers;
 
     const deps: ProtocolDeps = {
       store,

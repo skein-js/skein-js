@@ -1,7 +1,7 @@
 # Deploy on Google Cloud Run
 
-**Postgres and Redis are required for Skein’s standard production server.** This guide provisions
-Cloud SQL for PostgreSQL and Memorystore for Redis, then connects both to Cloud Run.
+Cloud SQL for PostgreSQL backs this deployment. Follow the Memorystore steps if you want Redis
+for queues and streams.
 
 Cloud Run runs your container, scales it, and bills per request — a good fit for skein, with **one
 sharp edge**: by default Cloud Run throttles a container's CPU to near-zero between requests, and

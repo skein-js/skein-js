@@ -1,7 +1,7 @@
 # Deploy on Fly.io
 
-**Postgres and Redis are required for Skein’s standard production server.** Use Fly Managed
-Postgres and Upstash Redis in the same Fly organization and primary region as the app.
+Use Fly Managed Postgres in the same Fly organization and primary region as the app.
+Follow the Upstash steps if you want Redis for queues and streams.
 
 Everything platform-agnostic — environment variables, pool sizing, probes, scaling caveats — is in
 [deploy.md](./deploy.md).

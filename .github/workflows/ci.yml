@@ -359,9 +359,7 @@ jobs:
           REDIS_URI: redis://127.0.0.1:6379
         run: pnpm exec nx run test-support:test-runtime-conformance --runtime=${{ matrix.runtime }} --output-style=stream
 
-  # Builds the real production image per runtime and runs it under the 512Mi shape. The build alone
-  # earns the job: it is what exercises the generated Dockerfile, its base image, its install step, and
-  # the graph compatibility probe — where a malformed `deno eval` invocation was hiding.
+  # Builds the generated production image per runtime and exercises streaming and shutdown under 512Mi.
   runtime-images:
     name: production image (${{ matrix.label }})
     runs-on: ubuntu-latest
@@ -370,19 +368,23 @@ jobs:
       matrix:
         include:
           - runtime: node
-            label: node
+            label: node (PostgreSQL)
+            backend: "--postgres-only"
+          - runtime: node
+            label: node (Redis)
           - runtime: node
             label: node 24
             runtime-version: "--runtime-version 24"
           - runtime: bun
-            label: bun
-          # Build-only: Deno's installer will not recurse into a vendored package's own `file:` deps, so
-          # an image built from *unpublished* sources cannot boot. That is a property of substituting
-          # local packages, not of the generated image — this runtime's serving behaviour is covered by
-          # `runtime-matrix` above. Drop the flag once a prerelease is on npm.
+            label: bun (Redis)
+          - runtime: bun
+            label: bun (PostgreSQL)
+            backend: "--postgres-only"
           - runtime: deno
-            label: deno
-            build-only: "--build-only"
+            label: deno (Redis)
+          - runtime: deno
+            label: deno (PostgreSQL)
+            backend: "--postgres-only"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -401,8 +403,7 @@ jobs:
       - name: Image smoke
         run: >-
           node scripts/runtime-image-smoke.mjs --runtime ${{ matrix.runtime }}
-          ${{ matrix['runtime-version'] }}
-          ${{ matrix['build-only'] }}
+          ${{ matrix['runtime-version'] }} ${{ matrix.backend }}
 
   # The job above builds a *committed* artifact, so it never runs the bundler. This one does: a real
   # `skein build` over a project fixture, then `docker build` on what it produced — the only coverage

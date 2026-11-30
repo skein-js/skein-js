@@ -259,9 +259,14 @@ export async function executeRun(deps: ResolvedDeps, exec: RunExecution): Promis
   const runId = run.run_id;
   const threadId = run.thread_id;
   const threadGeneration = await deps.threadBus?.generation(threadId);
-  // A thread sequence counts every run frame plus lifecycle events, so it bounds the previous
-  // attempt's run sequence. Reuse that durable cursor on redelivery without adding a bus method.
-  let seq = exec.recovering && deps.threadBus ? await deps.threadBus.latestSequence(threadId) : 0;
+
+  // Recover from the run's own committed frame sequence. Legacy buses use the thread cursor
+  // as an upper bound for the previous attempt's frames.
+  let seq = exec.recovering
+    ? ((await deps.bus.latestSequence?.(runId)) ??
+      (await deps.threadBus?.latestSequence(threadId)) ??
+      0)
+    : 0;
 
   const publishFrame = async (frame: RunFrame) => {
     await deps.bus.publish(runId, frame);

@@ -62,13 +62,13 @@ LangGraph Studio — any Agent Protocol client works with only a URL change. See
 
 ## Commands
 
-| Command            | What it does                                                        | LangGraph CLI equivalent | Key flags                                                                                   |
-| ------------------ | ------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------- |
-| `skein dev`        | In-process dev server, hot reload, `.skein/` state, no Docker.      | `langgraph dev`          | see [`skein dev` flags](#skein-dev-flags)                                                   |
-| `skein up`         | Self-hosted stack via Docker Compose (app + Postgres + Redis).      | `langgraph up`           | `-p, --port` (8123) · `--host` (0.0.0.0) · `-n, --npmrc <path>`                             |
-| `skein build`      | Build a deployable Docker image from the config.                    | `langgraph build`        | `-t, --tag` (defaults to the project dir name) · `-n, --npmrc <path>` · `--artifact-only`   |
-| `skein dockerfile` | Emit a standalone Dockerfile (stdout by default).                   | `langgraph dockerfile`   | `-o, --output <path>`                                                                       |
-| `skein start`      | Serve a pre-built `.skein/build` artifact (the image's entrypoint). | —                        | `-p, --port` (8123) · `--host` · `--store` (postgres) · `--queue` (redis) · `--concurrency` |
+| Command            | What it does                                                        | LangGraph CLI equivalent | Key flags                                                                                 |
+| ------------------ | ------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------- |
+| `skein dev`        | In-process dev server, hot reload, `.skein/` state, no Docker.      | `langgraph dev`          | see [`skein dev` flags](#skein-dev-flags)                                                 |
+| `skein up`         | Self-hosted stack via Docker Compose (app + Postgres + Redis).      | `langgraph up`           | `-p, --port` (8123) · `--host` (0.0.0.0) · `-n, --npmrc <path>` · `--queue postgres`      |
+| `skein build`      | Build a deployable Docker image from the config.                    | `langgraph build`        | `-t, --tag` (defaults to the project dir name) · `-n, --npmrc <path>` · `--artifact-only` |
+| `skein dockerfile` | Emit a standalone Dockerfile (stdout by default).                   | `langgraph dockerfile`   | `-o, --output <path>`                                                                     |
+| `skein start`      | Serve a pre-built `.skein/build` artifact (the image's entrypoint). | —                        | `-p, --port` (8123) · `--host` · `--store` (postgres) · `--queue` · `--concurrency`       |
 
 All commands take `-c, --config <path>` (default `langgraph.json`).
 
@@ -90,45 +90,41 @@ any layer. Public-registry builds don't need it.
 
 ## `skein dev` flags
 
-| Flag                      | Values                         | Default               | Notes                                                                                   |
-| ------------------------- | ------------------------------ | --------------------- | --------------------------------------------------------------------------------------- |
-| `-p, --port`              | number                         | `2024`                | Port to listen on.                                                                      |
-| `--host`                  | host                           | `127.0.0.1`           | Interface to bind.                                                                      |
-| `--store <driver>`        | `memory`, `postgres`, `sqlite` | `memory`              | `postgres` reads `POSTGRES_URI`; `sqlite` requires the SQLite queue.                    |
-| `--queue <driver>`        | `memory`, `redis`, `sqlite`    | `memory`              | `redis` reads `REDIS_URI`; `sqlite` requires the SQLite store.                          |
-| `--sqlite-path <path>`    | path                           | `.skein/state.sqlite` | SQLite file, resolved against the working directory.                                    |
-| `--concurrency`           | number                         | `10`                  | Queued runs the background worker executes at once.                                     |
-| `-n, --n-jobs-per-worker` | number                         | `10`                  | LangGraph-compatible alias for `--concurrency`.                                         |
-| `--no-persist`            | —                              | persists              | Don't snapshot dev state to `.skein/` across restarts.                                  |
-| `--no-reload`             | —                              | reloads               | Disable hot reload on source change.                                                    |
-| `--dev-ui-access`         | —                              | off                   | Rotating console/Studio key; also enabled by `auth.dev_ui_access: true`. Loopback only. |
-| `-v, --verbose`           | —                              | off                   | Log per-run activity (tool calls, interrupts, timing). Failures are always logged.      |
-| `--request-log`           | —                              | on                    | A line per HTTP request. `--no-request-log` turns it off; env `SKEIN_REQUEST_LOG`.      |
-| `--run-timeout <ms>`      | number                         | off                   | Abort a run executing longer than this; env `SKEIN_RUN_TIMEOUT_MS`.                     |
+| Flag                      | Values                                  | Default               | Notes                                                                                   |
+| ------------------------- | --------------------------------------- | --------------------- | --------------------------------------------------------------------------------------- |
+| `-p, --port`              | number                                  | `2024`                | Port to listen on.                                                                      |
+| `--host`                  | host                                    | `127.0.0.1`           | Interface to bind.                                                                      |
+| `--store <driver>`        | `memory`, `postgres`, `sqlite`          | `memory`              | `postgres` reads `POSTGRES_URI`; `sqlite` requires the SQLite queue.                    |
+| `--queue <driver>`        | `memory`, `postgres`, `redis`, `sqlite` | see below             | `redis` reads `REDIS_URI`. `postgres` and `sqlite` require their matching stores.       |
+| `--sqlite-path <path>`    | path                                    | `.skein/state.sqlite` | SQLite file, resolved against the working directory.                                    |
+| `--concurrency`           | number                                  | `10`                  | Queued runs the background worker executes at once.                                     |
+| `-n, --n-jobs-per-worker` | number                                  | `10`                  | LangGraph-compatible alias for `--concurrency`.                                         |
+| `--no-persist`            | —                                       | persists              | Don't snapshot dev state to `.skein/` across restarts.                                  |
+| `--no-reload`             | —                                       | reloads               | Disable hot reload on source change.                                                    |
+| `--dev-ui-access`         | —                                       | off                   | Rotating console/Studio key; also enabled by `auth.dev_ui_access: true`. Loopback only. |
+| `-v, --verbose`           | —                                       | off                   | Log per-run activity (tool calls, interrupts, timing). Failures are always logged.      |
+| `--request-log`           | —                                       | on                    | A line per HTTP request. `--no-request-log` turns it off; env `SKEIN_REQUEST_LOG`.      |
+| `--run-timeout <ms>`      | number                                  | off                   | Abort a run executing longer than this; env `SKEIN_RUN_TIMEOUT_MS`.                     |
 
 `--concurrency`, `-n, --n-jobs-per-worker`, and `--run-timeout` are accepted by `skein start` too. The
 first two also read
 `SKEIN_RUN_CONCURRENCY` (or `N_JOBS_PER_WORKER`) when no flag is passed — the path that reaches a
 container. See [runs-and-redis.md](https://skein.js.org/runs-and-redis#run-concurrency).
 
-**`skein start` takes `--store`, `--queue`, and `--sqlite-path` too.** It defaults to
-`--store postgres --queue redis`; memory drivers are rejected. For a durable local Node deployment
-without database services, select `--store sqlite --queue sqlite` together. To develop against a
-shared server's drivers, use `skein dev --store postgres --queue redis`.
+`skein start` defaults to Postgres. It selects Redis for queues and streams when `REDIS_URI` is
+set. Pass `--queue postgres` to pin the Postgres queue. For a durable local Node deployment,
+select `--store sqlite --queue sqlite` together.
+
+`skein dev` defaults to the memory queue. With `--store postgres`, it uses the same queue selection
+as `skein start`. Bare `skein up` includes Redis. Use `skein up --queue postgres` for a Postgres-only
+Compose stack.
 
 `skein start` also defaults `--request-log` **off**: it always passes a logger (that is how a failed run
 gets reported at all), and a line per request under production traffic buries those reports. Pass
 `--request-log` or `SKEIN_REQUEST_LOG=1` to turn it on.
 
-The combination `--store postgres --queue memory` — durable state, process-local queue, single instance —
-is still fully supported, but on the **embedded** path where it is documented
-([embedding.md](https://skein.js.org/embedding), `embedPostgresGraphs` with no `REDIS_URI`) rather than on the
-container entrypoint.
-
-`skein dev --store postgres --queue redis` is a capability the LangGraph CLI does **not** offer: it
-lets you develop against **production-shaped** storage (durable Postgres checkpoints, pgvector
-search, cross-instance Redis streaming) with hot reload and no Docker. Full mapping and the
-annotated `langgraph.json`: [docs/langgraph-cli-compat.md](https://skein.js.org/langgraph-cli-compat).
+Use `skein dev --store postgres` for hot reload against durable checkpoints and shared queues
+and streams. See the [LangGraph CLI mapping and annotated configuration](https://skein.js.org/langgraph-cli-compat).
 
 ### Local persistence with SQLite
 

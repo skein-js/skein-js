@@ -1,8 +1,8 @@
 # Production
 
-**Postgres and Redis are required for Skein’s standard production server.** Postgres stores
-threads, runs, and checkpoints. Redis powers background jobs and stream replay. Start with the
-[Postgres and Redis setup for your hosting platform](../deploy.md#pick-a-platform).
+Postgres stores threads, runs, checkpoints, background jobs, and replayable stream events.
+Configure Redis to use it for jobs and streams. Choose a
+[deployment guide for your hosting platform](../deploy.md#pick-a-platform).
 
 ## Custom auth
 
@@ -86,23 +86,21 @@ deliveries, and what gets stored and for how long: [webhooks.md](../webhooks.md)
 
 ## Go durable and scale out
 
-Back skein with Postgres (state + checkpoints) and Redis (queue + cross-instance streaming). Your server
-code doesn't change — only how `deps` is built.
+Build durable `deps` with Postgres for state, checkpoints, jobs, and streams.
 
 ```ts
 import { buildRuntime } from "@skein-js/runtime";
 const rt = await buildRuntime({
   configPath: "./langgraph.json",
   store: "postgres",
-  queue: "redis",
+  queue: "postgres",
 });
 // pass { deps: rt.deps, channels: rt.channels } to an adapter; call rt.dispose() on shutdown
 ```
 
-Use `skein build` to produce the production image. Use `skein up` to try the app with Postgres
-and Redis in Compose, or point `skein dev --store postgres --queue redis` at services you already
-run locally. A [single-instance embedding](../embedding.md#going-to-production) can use Postgres
-with a process-local queue.
+Use `skein build` to produce the production image. Try Postgres alone with
+`skein up --queue postgres` or use bare `skein up` for the Compose stack with Redis.
+For hot reload against shared storage, use `skein dev --store postgres`.
 
 ## Deploy it
 
