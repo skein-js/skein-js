@@ -5,7 +5,7 @@
   "description": "A scheduled Gemini agent that triages issues on separate threads, remembers conventions, and requests approval when needed.",
   "type": "module",
   "scripts": {
-    "dev": "skein dev --port 2024",
+    "dev": "skein dev --port 2024 --store postgres --queue postgres",
     "seed": "node --experimental-strip-types scripts/seed-cron.ts"
   },
   "dependencies": {
