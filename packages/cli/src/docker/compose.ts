@@ -4,6 +4,7 @@
 export interface ComposeOptions {
   /** Host port to publish the app on. */
   hostPort: number;
+  queue?: "postgres" | "redis";
   /** Host interface to bind; when set and not 0.0.0.0 it prefixes the published port. */
   host?: string;
   /** Port the app binds inside the container. */
@@ -31,6 +32,9 @@ function portMapping(options: ComposeOptions): string {
  */
 export function generateCompose(options: ComposeOptions): string {
   const ports = portMapping(options);
+  const redis = options.queue !== "postgres";
+  const redisEnvironment = redis ? "\n      REDIS_URI: redis://redis:6379" : "";
+  const redisDependency = redis ? "\n      redis:\n        condition: service_healthy" : "";
 
   // With an `.npmrc` the app build mounts it as the `id=npmrc` secret the Dockerfile expects; the
   // top-level `secrets:` block below points that id at the file on the host. Without one, keep the
@@ -63,13 +67,10 @@ services:
       # falls back to this same port anyway. Set explicitly so the mapping above stays correct even
       # if a host port is published that differs from the port the container listens on.
       PORT: "${options.containerPort}"
-      POSTGRES_URI: postgresql://postgres:postgres@postgres:5432/skein
-      REDIS_URI: redis://redis:6379
+      POSTGRES_URI: postgresql://postgres:postgres@postgres:5432/skein${redisEnvironment}
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+        condition: service_healthy${redisDependency}
     restart: unless-stopped
     # Longer than Docker's 10s default so the app can finish its shutdown: it drains in-flight runs
     # for SKEIN_SHUTDOWN_GRACE_MS, then aborts the stragglers so they settle to a terminal status.
@@ -92,7 +93,9 @@ services:
       retries: 10
     restart: unless-stopped
 
-  redis:
+${
+  redis
+    ? `  redis:
     image: redis:7
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -101,7 +104,9 @@ services:
       retries: 10
     restart: unless-stopped
 
-volumes:
+`
+    : ""
+}volumes:
   skein-pgdata:
 ${secretsBlock}`;
 }

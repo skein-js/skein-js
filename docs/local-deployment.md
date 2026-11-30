@@ -10,7 +10,7 @@ SQLite checkpointer. Use the same graphs in a desktop application, terminal tool
 or server. The application chooses models and tools, including any connection to a local model.
 
 Choose this deployment when one Node process can own the database file. For a shared service with
-multiple instances, use [Postgres and Redis](./deploy.md). The default development server continues
+multiple instances, use [Postgres with optional Redis](./deploy.md). The default development server continues
 to use memory drivers; SQLite is selected explicitly and does not change existing defaults.
 
 ## Embed agents

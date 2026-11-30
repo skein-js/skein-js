@@ -95,7 +95,7 @@ application chooses its models, credentials, and tools.
 
 | Run Skein in              | Choose it for                                                                                                                                             | Start here                                                                          |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| **A shared server**       | An agent service running on Node or in a container. Use Postgres for durable state and Redis for queues and streaming across instances.                   | [Server deployment](./docs/deploy.md)                                               |
+| **A shared server**       | An agent service running on Node or in a container. Use Postgres for shared state, queues, and streams, with optional Redis.                              | [Server deployment](./docs/deploy.md)                                               |
 | **Your existing backend** | Graphs alongside your Express, Fastify, NestJS, or Next.js routes, using the storage your application needs.                                              | [Embed your graphs](./docs/embedding.md) · [Framework adapters](./docs/adapters.md) |
 | **A local application**   | An Electron app, Tauri app with a Node backend, CLI, or daemon. One Node process owns the SQLite file containing resources, queued work, and checkpoints. | [Local deployment](./docs/local-deployment.md)                                      |
 

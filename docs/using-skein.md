@@ -160,7 +160,7 @@ Both default to `.skein/state.sqlite`; `--sqlite-path` selects a different file.
 per database. Unclaimed jobs persist, but abandoned attempts become failures rather than replaying
 input. See [local deployment](./local-deployment.md) for the full setup and examples.
 
-## Shared server deployment (Postgres + Redis) {#go-to-production-postgres--redis}
+## Shared server deployment {#go-to-production-postgres--redis}
 
 Swap the in-memory `deps` for durable ones — everything else stays the same. Two ways:
 
@@ -181,7 +181,7 @@ import { buildRuntime } from "@skein-js/runtime";
 const rt = await buildRuntime({
   configPath: "./langgraph.json",
   store: "postgres",
-  queue: "redis",
+  queue: "postgres",
 });
 
 const server = await createExpressServer({
@@ -191,10 +191,11 @@ const server = await createExpressServer({
 });
 ```
 
-Redis is optional but **required to run more than one instance** (the in-memory queue is
-process-local). Or skip the code entirely: `skein dev --store postgres --queue redis`, and
-`skein build` / `skein up` for a container. See [embedding.md](./embedding.md#going-to-production),
-[storage.md](./storage.md), [runs-and-redis.md](./runs-and-redis.md).
+Both examples can run across instances with Postgres alone. Set `REDIS_URI` for the embedding or
+choose `queue: "redis"` with a Redis URI for the explicit runtime to use Redis for queues and streams.
+From the CLI, use `skein dev --store postgres` for hot reload and `skein up --queue postgres` for the
+Postgres-only Compose stack. See [embedding](./embedding.md#going-to-production) and
+[deployment](./deploy.md).
 
 ## Call the server
 
@@ -268,8 +269,8 @@ Grow from the minimal server without rewrites — each step changes one thing:
   [provider recipes](./recipes/authentication.md) and [production recipe](./recipes/production.md#custom-auth).
 - **CORS is off by default.** Browser clients on another origin need `http.cors` in `langgraph.json`
   (or the `cors` option). Same-origin (e.g. Next.js) needs nothing.
-- **A long-lived Node process** is required for the background run worker and in-memory drivers — fine
-  on a normal server / `next start`; for serverless, use Postgres + Redis.
+- **A long-lived process** runs the background worker. For a serverless frontend, use a separate
+  [Skein backend](./deploy-serverless.md) on a long-running host.
 - **`useStream` needs an absolute URL** — pass `` `${window.location.origin}/api` ``, not a bare
   `/api`.
 - **Bundling skein yourself** (rspack/webpack/esbuild, or an unusual Next.js config)? skein is

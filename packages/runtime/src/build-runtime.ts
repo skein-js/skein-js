@@ -74,7 +74,7 @@ import { resolveTelemetry } from "./resolve-telemetry.js";
 /** Where protocol resources (assistants/threads/runs/store) and checkpoints are persisted. */
 export type StoreDriver = "memory" | "postgres" | "sqlite";
 /** Where background runs are queued and stream frames are fanned out. */
-export type QueueDriver = "memory" | "redis" | "sqlite";
+export type QueueDriver = "memory" | "postgres" | "redis" | "sqlite";
 
 /** Options for {@link buildRuntime}: which `langgraph.json` to load and which drivers to wire. */
 export interface BuildRuntimeOptions {
@@ -89,7 +89,7 @@ export interface BuildRuntimeOptions {
   schemas?: Record<string, ConfigGraphSchemas>;
   /** `"memory"` (default dev) or `"postgres"` (reads `POSTGRES_URI`). */
   store: StoreDriver;
-  /** `"memory"` (default dev) or `"redis"` (reads `REDIS_URI`). */
+  /** Background jobs and streams use the selected driver. */
   queue: QueueDriver;
   /** Required absolute database path when the SQLite store/queue pair is selected. */
   sqlitePath?: string;
@@ -206,6 +206,10 @@ async function flushTelemetry(sinks: readonly TelemetrySink[]): Promise<void> {
 export async function buildRuntime(options: BuildRuntimeOptions): Promise<SkeinRuntime> {
   const { configPath, importModule, store, queue, schemas, serverVersion } = options;
 
+  if (queue === "postgres" && store !== "postgres") {
+    throw new RuntimeConfigError("The PostgreSQL queue requires the PostgreSQL store.");
+  }
+
   if ((store === "sqlite") !== (queue === "sqlite")) {
     throw new RuntimeConfigError("SQLite requires --store sqlite --queue sqlite together.");
   }
@@ -237,10 +241,8 @@ export async function buildRuntime(options: BuildRuntimeOptions): Promise<SkeinR
       telemetry.length > 0 ? { telemetry } : undefined,
     );
 
-    // The store-item sweeper, which the durable branch below also starts. The in-memory store already
-    // expires items lazily on read once it has the config, but without this nothing ever *deletes*
-    // them — a long-lived `skein start` (which takes this path whenever Redis and Postgres are absent)
-    // would grow its heap by every expired item it ever wrote.
+    // The in-memory store expires items on read. A sweep also removes expired items that a
+    // long-running dev process never reads again.
     const devStoreTtl = resolveStoreTtl(runtime.config.store?.ttl);
     const devDisposers: Disposer[] = [];
     // `store.adapter` has to be honoured on this path too — it is the one `skein dev` takes, so reading
@@ -400,12 +402,14 @@ export async function buildRuntime(options: BuildRuntimeOptions): Promise<SkeinR
       checkpointer,
       inspectThreadStorage,
       threadExecutionGate,
+      postgresRunDrivers,
     } = localRuntime
       ? {
           store: localRuntime.deps.store,
           checkpointer: localRuntime.deps.checkpointer,
           inspectThreadStorage: localRuntime.deps.inspectThreadStorage,
           threadExecutionGate: undefined,
+          postgresRunDrivers: undefined,
         }
       : store === "postgres"
         ? await connectPostgresStore({
@@ -417,6 +421,7 @@ export async function buildRuntime(options: BuildRuntimeOptions): Promise<SkeinR
             ttl: storeTtl,
             ...(threadTtl ? { threadTtl } : {}),
             connectionOptions: postgresConnectionOptions(),
+            postgresQueue: queue === "postgres",
             maxPageSize: resolveMaxPageSize(),
             runConcurrency: resolveRunConcurrency(),
             disposers,
@@ -428,6 +433,7 @@ export async function buildRuntime(options: BuildRuntimeOptions): Promise<SkeinR
               maxPageSize: resolveMaxPageSize(),
             }),
             checkpointer: memoryCheckpointer,
+            postgresRunDrivers: undefined,
             inspectThreadStorage: (threadId: string) =>
               inspectMemoryThreadStorage(memoryCheckpointer, threadId),
           };
@@ -445,15 +451,17 @@ export async function buildRuntime(options: BuildRuntimeOptions): Promise<SkeinR
       );
     }
 
-    // `abortChannel` comes with the Redis queue, for the same reason: it is what carries a cancel to
-    // the instance executing the run, and in-memory means there is only this one.
+    // Shared backends carry cancellation to whichever instance is executing the run.
     const {
       queue: runQueue,
       bus,
       threadBus,
       abortChannel,
       deliveryQueue,
-    } = localRuntime
+    }: Pick<
+      ProtocolDeps,
+      "queue" | "bus" | "threadBus" | "abortChannel" | "deliveryQueue"
+    > = localRuntime
       ? {
           queue: localRuntime.deps.queue,
           bus: localRuntime.deps.bus,
@@ -461,20 +469,21 @@ export async function buildRuntime(options: BuildRuntimeOptions): Promise<SkeinR
           abortChannel: undefined,
           deliveryQueue: undefined,
         }
-      : queue === "redis"
-        ? connectRedisQueue({
-            url: requireEnv("REDIS_URI", "redis"),
-            disposers,
-            ...(webhooks ? { webhooks } : {}),
-          })
-        : {
-            queue: new MemoryRunQueue(),
-            bus: new MemoryRunEventBus(resolveMemoryBusLimits()),
-            threadBus: new MemoryThreadEventBus(),
-            // No delivery queue on the memory path: the delivery worker polls the outbox instead. That
-            // retains due times in the durable store and recovers expired leases after restart.
-            deliveryQueue: undefined,
-          };
+      : (postgresRunDrivers ??
+        (queue === "redis"
+          ? connectRedisQueue({
+              url: requireEnv("REDIS_URI", "redis"),
+              disposers,
+              ...(webhooks ? { webhooks } : {}),
+            })
+          : {
+              queue: new MemoryRunQueue(),
+              bus: new MemoryRunEventBus(resolveMemoryBusLimits()),
+              threadBus: new MemoryThreadEventBus(),
+              // No delivery queue on the memory path: the delivery worker polls the outbox instead. That
+              // retains due times in the durable store and recovers expired leases after restart.
+              deliveryQueue: undefined,
+            }));
 
     // Telemetry sinks from the `telemetry` block plus environment auto-detection. Left off the deps
     // entirely when nothing is configured, so the engine's `telemetryEnabled` guards stay false.

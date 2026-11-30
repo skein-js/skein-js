@@ -100,7 +100,7 @@ application chooses its models, credentials, and tools.
 
 ### A shared server
 
-An agent service running on Node or in a container. Use Postgres for durable state and Redis for queues and streaming across instances.
+An agent service running on Node or in a container. Use Postgres for shared state, queues, and streams, with optional Redis.
 
 [Server deployment](./deploy.md)
 

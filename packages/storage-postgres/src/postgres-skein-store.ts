@@ -43,6 +43,8 @@ import {
   type Item,
   type RecordedResponse,
   type Run,
+  type RunAbortChannel,
+  type RunAbortRequest,
   type RunCreate,
   type RunCreateGuard,
   type RunError,
@@ -73,8 +75,11 @@ import {
 import { Pool, type PoolClient } from "pg";
 
 import { createPostgresAdmission, settlePostgresRun } from "./native-admission.js";
+import { createPostgresEventBuses } from "./postgres-event-buses.js";
+import { createPostgresRunQueue, insertPostgresJob } from "./postgres-run-queue.js";
 import { acquireSessionAdvisoryLock, applySkeinMigrations } from "./run-migrations.js";
 import { runSearchWhere } from "./run-search.js";
+import { createRuntimeNotifications, notifyRuntime } from "./runtime-notifications.js";
 
 /** Computes embeddings for a batch of texts — injected so tests use a deterministic fake. */
 export type EmbedFunction = (texts: string[]) => Promise<number[][]>;
@@ -1021,7 +1026,8 @@ export class PostgresSkeinStore implements SkeinStore {
   readonly admission = createPostgresAdmission({
     pageLimit: (limit) => this.#pageLimit(limit),
     transaction: (operation, signal) => this.#withTransaction(operation, signal),
-    insertRun,
+    insertRun: (client, input) => this.#insertRun(client, input),
+    postgresOwned: () => this.#postgresRuntime,
     settle: (client, id, final) => this.#settle(client, id, final),
   });
 
@@ -1047,6 +1053,27 @@ export class PostgresSkeinStore implements SkeinStore {
   }
 
   readonly #pool: Pool;
+  #postgresRuntime = false;
+
+  async #insertRun(client: PoolClient, input: RunCreate): Promise<Run> {
+    if (this.#postgresRuntime && input.kwargs?.queue_not_before !== undefined) {
+      // Commit order is the admission order for concurrently created jobs on one thread.
+      await client.query("SELECT thread_id FROM threads WHERE thread_id=$1 FOR UPDATE", [
+        input.thread_id,
+      ]);
+    }
+
+    const run = await insertRun(client, input);
+
+    if (this.#postgresRuntime) {
+      await client.query("UPDATE runs SET postgres_owned=true WHERE run_id=$1", [run.run_id]);
+      if (input.kwargs?.queue_not_before !== undefined && run.status === "pending")
+        await insertPostgresJob(client, run, input.kwargs.queue_not_before);
+    }
+
+    return run;
+  }
+
   readonly #index?: StoreIndexConfig;
   readonly #ttl?: StoreTtlConfig;
   readonly #threadTtl?: ThreadTtlConfig;
@@ -1119,6 +1146,61 @@ export class PostgresSkeinStore implements SkeinStore {
     const pool = createPostgresPool(url, options);
     if (options.index?.hnsw) enableIterativeIndexScan(pool);
     return new PostgresSkeinStore(pool, options);
+  }
+
+  /** Connect the store and its paired runtime drivers. Call store.migrate() before creating a runtime. */
+  static async connectRuntime(url: string, options: PostgresSkeinStoreOptions = {}) {
+    const store = await PostgresSkeinStore.connect(url, options);
+    store.#postgresRuntime = true;
+    const notifications = createRuntimeNotifications(
+      createPostgresPool(url, { ...options, poolMax: 1 }),
+    );
+
+    const transaction = <T>(work: (client: PoolClient) => Promise<T>) =>
+      store.#withTransaction(work);
+
+    const events = createPostgresEventBuses(store.#pool, transaction, notifications);
+
+    const abortChannel: RunAbortChannel = {
+      async requestAbort(request) {
+        const payload = "abort:" + JSON.stringify(request);
+        // Long application-supplied identifiers still use persisted cancellation observation.
+        if (Buffer.byteLength(payload) < 8000) await notifyRuntime(store.#pool, payload);
+      },
+      subscribe(listener) {
+        const unsubscribe = notifications.subscribe("abort", (payload) => {
+          let request: RunAbortRequest;
+
+          try {
+            request = JSON.parse(payload) as RunAbortRequest;
+          } catch {
+            return;
+          }
+
+          if (
+            request &&
+            typeof request.run_id === "string" &&
+            ["cancel", "timeout", "interrupt", "rollback"].includes(request.reason)
+          )
+            listener(request);
+        });
+        return { close: async () => unsubscribe() };
+      },
+    };
+    return {
+      store,
+      queue: createPostgresRunQueue(store.#pool, transaction, notifications, (client, id, final) =>
+        store.#settle(client, id, final),
+      ),
+      bus: events.bus,
+      threadBus: events.threadBus,
+      abortChannel,
+      async dispose() {
+        await events.dispose();
+        await notifications.dispose();
+        await store.close();
+      },
+    };
   }
 
   /**
@@ -2047,7 +2129,10 @@ export class PostgresSkeinStore implements SkeinStore {
       );
       return rows.map(rowToRun);
     },
-    create: async (input: RunCreate) => insertRun(this.#pool, input),
+    create: async (input: RunCreate) =>
+      this.#postgresRuntime
+        ? this.#withTransaction((client) => this.#insertRun(client, input))
+        : insertRun(this.#pool, input),
     createIfThreadIdle: async (input: RunCreate) => {
       // Serialized on the **thread row**, not on the runs table: `SELECT … FOR UPDATE` takes a row lock
       // that concurrent run-creates for the same thread queue behind, so the inflight check below and
@@ -2077,7 +2162,7 @@ export class PostgresSkeinStore implements SkeinStore {
         );
         if (inflight[0]?.exists) return null;
 
-        return insertRun(client, input);
+        return this.#insertRun(client, input);
       });
     },
     createIfThreadMatches: async (
@@ -2113,7 +2198,7 @@ export class PostgresSkeinStore implements SkeinStore {
           if (inflight[0]?.exists) return { refused: "thread_busy" };
         }
 
-        return { run: await insertRun(client, input) };
+        return { run: await this.#insertRun(client, input) };
       });
     },
     setStatus: async (runId, status: RunStatus, error?: RunError) => {
@@ -2122,7 +2207,7 @@ export class PostgresSkeinStore implements SkeinStore {
       // the `RunRepo.setStatus` contract for why they must not be split.
       const { rows } = await this.#pool.query<RunRow>(
         `UPDATE runs SET status = $2, error = $3::jsonb, updated_at = now() WHERE run_id = $1
-AND ($2 <> 'running' OR status IN ('pending','running') OR NOT EXISTS(SELECT 1 FROM native_dispatches WHERE native_dispatches.run_id=runs.run_id)) RETURNING ${RUN_COLUMNS}`,
+AND ($2 <> 'running' OR status IN ('pending','running') OR (NOT postgres_owned AND NOT EXISTS(SELECT 1 FROM native_dispatches WHERE native_dispatches.run_id=runs.run_id))) RETURNING ${RUN_COLUMNS}`,
         [runId, status, error === undefined ? null : JSON.stringify(error)],
       );
 
@@ -2508,7 +2593,7 @@ AND ($2 <> 'running' OR status IN ('pending','running') OR NOT EXISTS(SELECT 1 F
       this.#withTransaction(async (client) => {
         const claimed = await claimCronOccurrence(client, cronId, claim);
         if (!claimed) return null;
-        const run = await insertRun(client, runInput);
+        const run = await this.#insertRun(client, runInput);
         return { cron: claimed, run };
       }),
     claimNextRun: async (cronId, claim) => claimCronOccurrence(this.#pool, cronId, claim),

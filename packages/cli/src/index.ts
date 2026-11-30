@@ -18,6 +18,7 @@ import {
   parseStartQueue,
   parseStartStore,
   parseStore,
+  parseUpQueue,
 } from "./driver-flags.js";
 import { runImportLanggraph } from "./import-command.js";
 import { DEFAULT_CONTAINER_PORT, DEFAULT_DEV_PORT } from "./serve-env.js";
@@ -79,7 +80,7 @@ program
   .option("--no-persist", "Don't persist dev state to .skein/ between restarts")
   // Develop against production-shaped storage without Docker (needs POSTGRES_URI / REDIS_URI).
   .option("--store <driver>", "Store driver: memory | postgres | sqlite", parseStore, "memory")
-  .option("--queue <driver>", "Queue driver: memory | redis | sqlite", parseQueue, "memory")
+  .option("--queue <driver>", "Queue driver: memory | postgres | redis | sqlite", parseQueue)
   .option("--sqlite-path <path>", "SQLite database file (default .skein/state.sqlite)")
   // Deliberately no commander default: an unset flag stays `undefined`, which is what lets runDev
   // fall through to SKEIN_RUN_CONCURRENCY / N_JOBS_PER_WORKER. That is also why this needs none of
@@ -135,11 +136,9 @@ program
   // resolved after the config's inline env is merged.
   .option("-p, --port <port>", "Port to bind", parsePort, DEFAULT_CONTAINER_PORT)
   .option("--host <host>", "Host to bind", "127.0.0.1")
-  // Durable-only, and defaulted so a bare `skein start` reaches for them. `@skein-js/runtime`'s
-  // `requireEnv` then fails with an actionable error when POSTGRES_URI / REDIS_URI is missing, so the
-  // hard requirement mostly falls out of the defaults — the restricted parsers close the rest.
+  // Resolve the default queue after the artifact and project environment have been read.
   .option("--store <driver>", "Store driver: postgres | sqlite", parseStartStore, "postgres")
-  .option("--queue <driver>", "Queue driver: redis | sqlite", parseStartQueue, "redis")
+  .option("--queue <driver>", "Queue driver: postgres | redis | sqlite", parseStartQueue)
   .option("--sqlite-path <path>", "SQLite database file (default .skein/state.sqlite)")
   .option("--runtime <runtime>", "Production runtime: node | bun | deno", parseRuntime)
   .option("--runtime-version <version>", "Override the configured runtime version")
@@ -171,7 +170,8 @@ program
 
 program
   .command("up")
-  .description("Bring up the production stack (Docker Compose: app + Postgres + Redis).")
+  .description("Bring up the production stack with Docker Compose.")
+  .option("--queue <driver>", "Queue driver: redis (default) | postgres", parseUpQueue)
   .option("-c, --config <path>", "Path to langgraph.json", "langgraph.json")
   .option("-p, --port <port>", "Port to expose", parsePort, DEFAULT_CONTAINER_PORT)
   .option("--host <host>", "Host to bind", "0.0.0.0")

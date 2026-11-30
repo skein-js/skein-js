@@ -8,7 +8,13 @@ const graph = new StateGraph(workload)
   .addNode("work", async (state, config) => {
     const threadId = config.configurable?.["thread_id"] as string;
     process.send?.({ kind: "started", jobId: state.jobId, threadId, at: Date.now() });
-    await new Promise((resolve) => setTimeout(resolve, state.durationMs));
+    const frames = state.durationMs >= 250 ? 25 : 5;
+
+    for (let index = 0; index < frames; index += 1) {
+      config.writer?.({ sentAt: Date.now(), text: "x".repeat(512) });
+      await new Promise((resolve) => setTimeout(resolve, state.durationMs / frames));
+    }
+
     process.send?.({ kind: "finished", jobId: state.jobId, threadId, at: Date.now() });
     return {};
   })
@@ -21,6 +27,7 @@ const embedded = await embedPostgresGraphs(
   {
     postgresUri: process.env["DISPATCH_POSTGRES_URI"],
     redisUri: process.env["DISPATCH_REDIS_URI"],
+    queue: process.env["DISPATCH_REDIS_URI"] ? "redis" : "postgres",
   },
 );
 
@@ -33,9 +40,10 @@ let sampler: ReturnType<typeof setInterval> | undefined;
 
 interface Command {
   id: number;
-  operation: "thread" | "enqueue" | "start" | "stop" | "dispose";
+  operation: "thread" | "enqueue" | "start" | "stop" | "dispose" | "stream" | "metrics";
   threadId?: string;
   jobId?: string;
+  runId?: string;
   durationMs?: number;
 }
 
@@ -50,8 +58,25 @@ process.on("message", (command: Command) => {
           assistant_id: "agent",
           input: { jobId: command.jobId, durationMs: command.durationMs },
           multitask_strategy: "enqueue",
+          stream_mode: ["custom"],
         });
-        return Date.parse(run.created_at);
+        return { createdAt: Date.parse(run.created_at), runId: run.run_id };
+      }
+
+      case "metrics": {
+        const { user, system } = process.cpuUsage();
+        return { cpuMicros: user + system, rss: process.memoryUsage.rss() };
+      }
+
+      case "stream": {
+        const latencies: number[] = [];
+
+        for await (const frame of embedded.deps.bus.subscribe(command.runId!)) {
+          if (frame.event === "custom")
+            latencies.push(Date.now() - (frame.data as { sentAt: number }).sentAt);
+        }
+
+        return latencies;
       }
 
       case "start":

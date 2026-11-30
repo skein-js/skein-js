@@ -1,7 +1,7 @@
 # Deploy on Kubernetes
 
-**Postgres and Redis are required for Skein’s standard production server.** Use a Deployment and
-Service for the Skein image, and pass both database URLs to its Pods through a Secret.
+Use a Deployment and Service for the Skein image. Pass `POSTGRES_URI` through a Secret.
+For the Redis topology, add `REDIS_URI` to the same Secret.
 
 Everything platform-agnostic — environment variables, pool sizing, probes, scaling caveats — is in
 [deploy.md](./deploy.md).

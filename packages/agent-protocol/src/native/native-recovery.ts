@@ -64,7 +64,7 @@ export function createNativeRecovery(context: ProtocolContext) {
               error: runError("RunTimeoutError", "Execution deadline expired before dispatch."),
             });
             context.control.abort(run.run_id, "timeout");
-          } else
+          } else if (!context.deps.queue.atomicAdmission)
             await context.deps.queue.enqueue(
               { run_id: run.run_id, thread_id: run.thread_id },
               {

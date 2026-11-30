@@ -1,3 +1,9 @@
+## Unreleased
+
+- Shared Skein deployments can run with PostgreSQL alone. The CLI, generated images, and
+  `embedPostgresGraphs` use durable PostgreSQL queueing and replay when no Redis URI is set.
+  Existing Redis deployments can pin their backend and drain scheduled work before switching.
+
 ## 1.0.0-beta.3 (2026-11-21)
 
 This was a version bump only, there were no code changes.

@@ -3,8 +3,8 @@
 //
 // Why local sources need any work at all: `skein build` pins `skein-js` to the CLI's own **published**
 // version, so an image built from an unreleased tree installs the last release from npm — and its CMD
-// then passes flags that version does not understand. Every `@skein-js/*` package is packed and wired
-// in as `file:` dependencies, which is what makes the artifact install *this* commit.
+// then passes flags that version does not understand. The published workspace packages are packed
+// and installed from the build context so the smoke tests this commit.
 //
 // The context is the committed `runtime-artifact` fixture, not a fresh `skein build`: bundling happens
 // on the host under Node whatever the target runtime is, so rebuilding it per runtime would add a step
@@ -35,6 +35,7 @@ for (let i = 2; i < process.argv.length; i += 1) {
 
 const runtime = args.get("runtime") ?? "node";
 const runtimeVersion = args.get("runtime-version");
+const useRedis = !flags.has("postgres-only");
 
 if (!["node", "bun", "deno"].includes(runtime)) {
   console.error(`unknown runtime "${runtime}" (expected node, bun, or deno)`);
@@ -73,9 +74,7 @@ function assembleContext() {
     cpSync(path.join(artifactFixture, entry), path.join(context, entry), { recursive: true });
   }
 
-  // Deno cannot install a local tarball; npm and bun cannot follow the directory form's relative
-  // sibling specs. See `vendorLocalPackages`.
-  const form = runtime === "deno" ? "directory" : "tarball";
+  const form = runtime === "deno" ? "workspace" : "tarball";
   const vendored = vendorLocalPackages(path.join(context, "vendor"), form);
   const fileSpec = (name) => `file:vendor/${vendored.get(name)}`;
 
@@ -84,7 +83,7 @@ function assembleContext() {
   );
 
   // Only the tarball form needs these: it keeps each package's published cross-references, and an
-  // override is the only thing that redirects them. The directory form rewrote the manifests instead.
+  // override is the only thing that redirects them. The workspace form rewrites the manifests.
   const overrides =
     form === "tarball"
       ? Object.fromEntries(
@@ -102,10 +101,11 @@ function assembleContext() {
         version: "0.0.0",
         private: true,
         type: "module",
+        ...(form === "workspace" ? { workspaces: ["vendor/*"] } : {}),
         dependencies: {
           "@langchain/core": testSupport.devDependencies["@langchain/core"],
           "@langchain/langgraph": testSupport.devDependencies["@langchain/langgraph"],
-          "skein-js": fileSpec("skein-js"),
+          "skein-js": form === "workspace" ? "workspace:*" : fileSpec("skein-js"),
         },
         ...(overrides ? { overrides } : {}),
       },
@@ -147,7 +147,8 @@ function startBackingServices() {
     "POSTGRES_DB=skein",
     "pgvector/pgvector:pg17",
   ]);
-  run("docker", ["run", "-d", "--name", redisName, "--network", network, "redis:7-alpine"]);
+  if (useRedis)
+    run("docker", ["run", "-d", "--name", redisName, "--network", network, "redis:7-alpine"]);
 }
 
 async function waitForPostgres() {
@@ -197,6 +198,19 @@ const api = async (method, route, body) => {
   return response.json();
 };
 
+async function waitForRunning(threadId, runId) {
+  const deadline = Date.now() + 10_000;
+
+  while (Date.now() < deadline) {
+    const { status } = await api("GET", `/threads/${threadId}/runs/${runId}`);
+    if (status === "running") return;
+    if (status !== "pending") throw new Error(`background run reached ${status} before SIGTERM`);
+    await sleep(100);
+  }
+
+  throw new Error("background run never started");
+}
+
 function cleanup() {
   if (flags.has("keep")) {
     console.log(`\n--keep: left ${appName}, ${pgName}, ${redisName}, and ${context} in place.`);
@@ -237,19 +251,6 @@ async function main() {
     );
   }
 
-  if (flags.has("build-only")) {
-    // Deno's installer does not recurse into a `file:` dependency's own `file:` dependencies, so a
-    // vendored tree boots with `Could not resolve "@skein-js/agent-protocol"`. That is a limitation of
-    // substituting *unpublished* packages, not of the generated image — a released `skein-js` installs
-    // from the registry, which Deno handles. Until a prerelease exists, Deno's in-container coverage
-    // stops at the build (where the `deno eval` permission-flag defect lived) and its run-time
-    // behaviour is covered on the host by `runtime-conformance.mjs`.
-    console.log(`\n--build-only: skipping the run phase for ${runtime}.`);
-    console.log(`\n${checks - failures.length}/${checks} checks passed for the ${runtime} image`);
-    if (failures.length > 0) process.exitCode = 1;
-    return;
-  }
-
   startBackingServices();
   await waitForPostgres();
 
@@ -269,8 +270,12 @@ async function main() {
     `${hostPort}:8123`,
     "-e",
     `POSTGRES_URI=postgresql://postgres:skein@${pgName}:5432/skein`,
+    ...(useRedis ? ["-e", `REDIS_URI=redis://${redisName}:6379`] : []),
+    // Pace the graph so the queued run is still active after the configured shutdown grace period.
     "-e",
-    `REDIS_URI=redis://${redisName}:6379`,
+    "MATRIX_FPS=10",
+    "-e",
+    "SKEIN_SHUTDOWN_GRACE_MS=500",
     tag,
   ]);
   await waitForApp();
@@ -308,7 +313,7 @@ async function main() {
     assistant_id: "tokens",
     input: { messages: [{ role: "human", content: "bg" }] },
   });
-  await sleep(1500);
+  await waitForRunning(thread.thread_id, background.run_id);
   const stopStartedAt = Date.now();
   run("docker", ["stop", "-t", "30", appName]);
   const stopMs = Date.now() - stopStartedAt;
@@ -329,11 +334,7 @@ async function main() {
     "-tAc",
     `select status from runs where run_id='${background.run_id}'`,
   ]).trim();
-  check(
-    "no run is left stranded as `running`",
-    ["success", "error", "cancelled", "timeout", "interrupted"].includes(status),
-    `status=${status}`,
-  );
+  check("the active run is cancelled on shutdown", status === "cancelled", `status=${status}`);
 
   console.log(`\n${checks - failures.length}/${checks} checks passed for the ${runtime} image`);
 

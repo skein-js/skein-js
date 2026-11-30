@@ -28,11 +28,11 @@ adapter's `{ config }` option does not start that workflow. Use a TypeScript-cap
 
 ### Choose an assembly for your host
 
-| Helper                                            | Storage                                           | Choose it for                                               |
-| ------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------- |
-| `embedInMemoryGraphs` from `@skein-js/server-kit` | Memory                                            | Development, tests, or state owned elsewhere                |
-| `embedSqliteGraphs` from `@skein-js/local`        | SQLite resources, queue, and upstream checkpoints | A local app, CLI, daemon, or one Node process               |
-| `embedPostgresGraphs` from `@skein-js/runtime`    | Postgres, optionally Redis                        | A durable server, with Redis for workers spanning instances |
+| Helper                                            | Storage                                           | Choose it for                                 |
+| ------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- |
+| `embedInMemoryGraphs` from `@skein-js/server-kit` | Memory                                            | Development, tests, or state owned elsewhere  |
+| `embedSqliteGraphs` from `@skein-js/local`        | SQLite resources, queue, and upstream checkpoints | A local app, CLI, daemon, or one Node process |
+| `embedPostgresGraphs` from `@skein-js/runtime`    | Postgres, optionally Redis                        | A durable server with API and worker replicas |
 
 The memory example below is the smallest server. For the local option, see
 [SQLite embedding and host lifecycle](./local-deployment.md). Its helper starts no worker or
@@ -152,8 +152,8 @@ silence — see [errors-and-logging.md](./errors-and-logging.md#what-each-adapte
 The in-memory drivers are ideal for a single long-lived process (dev, tests, a small app). For durable,
 horizontally-scalable state, use **`embedPostgresGraphs`** — the persistent sibling of
 `embedInMemoryGraphs`. Same graph-in-code call, but it assembles a Postgres store + `PostgresSaver`
-checkpointer and (when a Redis URL is present) a Redis run queue + event bus, reading `POSTGRES_URI` /
-`REDIS_URI` from the environment:
+checkpointer with a shared queue and event bus. Set `POSTGRES_URI` to run the entire runtime on
+Postgres. Set `REDIS_URI` to select Redis for queues and streams.
 
 ```ts
 import { createExpressServer } from "@skein-js/express";
@@ -188,18 +188,10 @@ const { deps, dispose } = await embedPostgresGraphs(
 );
 ```
 
-> **Redis is optional, but then you're single-instance.** With no `redisUri` / `REDIS_URI`, the run
-> queue + event bus fall back to in-memory: state still survives a restart (it's in Postgres), but the
-> run queue is process-local and streaming isn't fanned across instances, so you **can't run more than
-> one instance**. Set a Redis URL to scale horizontally.
-
-**Sizing the in-memory bus.** On the Redis-less path the event bus holds run frames in the process,
-bounded by `SKEIN_MEMORY_BUS_MAX_FRAMES_PER_RUN` (10000) and `SKEIN_MEMORY_BUS_MAX_RETAINED_RUNS` (50)
-rather than by a Redis TTL. The worst case is roughly `MAX_FRAMES_PER_RUN × (concurrent runs +
-MAX_RETAINED_RUNS)` — half a million frames at the defaults, which is hundreds of MB. Both are read from
-the environment, so they reach an embedded host without a code change. Size them against what your graph
-actually emits, and note that a far-behind subscriber loses the oldest frames here where Redis would
-still have them: [performance.md](./performance.md) has the sizing table and the triage symptoms.
+Pass `queue: "postgres"` to select a PostgreSQL queue if your host already sets `REDIS_URI`.
+An explicit nonblank `redisUri` takes precedence over the environment. For separate API and worker
+processes, use the [split deployment recipe](./recipes/split-api-worker.md) and select the same backend
+in every process. See the [deployment guide](./deploy.md#connection-budget) for the connection budget.
 
 **Signing run-completion callbacks.** `SKEIN_WEBHOOK_SECRET` is read on the embed paths too, so
 setting it is all an embedded host has to do to get signed callbacks — there is no `langgraph.json`
@@ -342,7 +334,8 @@ function embedPostgresGraphs(
   graphs: GraphResolver | Record<string, EmbeddableGraph>,
   options?: {
     postgresUri?: string; // default process.env.POSTGRES_URI (required — one of the two)
-    redisUri?: string; //    default process.env.REDIS_URI (absent → in-memory queue/bus, single instance)
+    redisUri?: string; // default process.env.REDIS_URI
+    queue?: "postgres" | "redis"; // optional explicit backend selection
     index?: StoreIndexConfig; // pgvector semantic search (a resolved embedder)
     ttl?: StoreTtl; //          store-item expiry + background sweep
     threadTtl?: ThreadTtl; //   thread expiry — the in-code `checkpointer.ttl`

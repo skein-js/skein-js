@@ -1,11 +1,11 @@
 # Scale API serving and background workers separately
 
-Run an API owner and one or more background owners against the same Postgres and Redis databases.
+Run an API owner and one or more background owners against the same Postgres database and queue backend. Supply `POSTGRES_URI` to use only Postgres. Supply `REDIS_URI` on every replica to use Redis for queues and streams.
 Use this when queued work needs a different process or replica count from HTTP serving. Wait and
 stream submissions still execute inline in the API process; this recipe does not move them to workers.
 
 Use the same graph exports, credentials, dependency versions and backend configuration in each process.
-Start with [Postgres and Redis setup](../deploy.md). The code below uses published exports; there is
+Start with [datastore setup](../deploy.md). The code below uses published exports; there is
 no additional CLI role.
 
 ## API owner
@@ -80,8 +80,7 @@ bounded drain. Observe cancellation to completion before closing storage.
 ## Verify the composition
 
 Submit a background run through the authenticated API, keep its thread/run IDs, and join its stream.
-It should execute on a background owner. Reconnect with the last event ID; Redis replays retained
-frames. Cancel through another API instance and inspect the original run until it settles. A caller
+It should execute on a background owner. Reconnect with the last event ID; The configured backend replays retained frames. Cancel through another API instance and inspect the original run until it settles. A caller
 without thread access must be unable to read, cancel or join that run.
 
 Submit a wait run to verify that it executes in the API process. Stop a background owner during work

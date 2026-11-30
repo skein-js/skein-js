@@ -1,0 +1,113 @@
+{
+  "commit": "53daf98796604538a56dfcb6246decf140b1348d",
+  "dirty": true,
+  "node": "v26.13.1",
+  "backend": "postgres",
+  "idle": {
+    "cpuCores": 0.04714992443823406,
+    "peakMemoryMiB": 436.73488220214847,
+    "peakPostgresConnections": 6
+  },
+  "results": [
+    {
+      "scenario": "hot-thread",
+      "iteration": 0,
+      "coldStartP50Ms": 1995,
+      "coldStartP95Ms": 2130,
+      "coldStartP99Ms": 2137,
+      "runsPerSecond": 6.956521739130435,
+      "occupiedSlots": 8,
+      "streamP50Ms": 4,
+      "streamP95Ms": 43,
+      "streamP99Ms": 73,
+      "streamFrames": 960,
+      "cpuCores": 0.4128237877291894,
+      "peakMemoryMiB": 505.673030090332,
+      "peakPostgresConnections": 40
+    },
+    {
+      "scenario": "hot-thread",
+      "iteration": 1,
+      "coldStartP50Ms": 2012,
+      "coldStartP95Ms": 2183,
+      "coldStartP99Ms": 2187,
+      "runsPerSecond": 6.248169481597189,
+      "occupiedSlots": 8,
+      "streamP50Ms": 5,
+      "streamP95Ms": 56,
+      "streamP99Ms": 85,
+      "streamFrames": 960,
+      "cpuCores": 0.43456979257520617,
+      "peakMemoryMiB": 458.91204223632815,
+      "peakPostgresConnections": 38
+    },
+    {
+      "scenario": "hot-thread",
+      "iteration": 2,
+      "coldStartP50Ms": 2056,
+      "coldStartP95Ms": 2221,
+      "coldStartP99Ms": 2227,
+      "runsPerSecond": 6.684771255483602,
+      "occupiedSlots": 8,
+      "streamP50Ms": 4,
+      "streamP95Ms": 53,
+      "streamP99Ms": 88,
+      "streamFrames": 960,
+      "cpuCores": 0.41784414639252554,
+      "peakMemoryMiB": 328.7859115600586,
+      "peakPostgresConnections": 38
+    },
+    {
+      "scenario": "independent-threads",
+      "iteration": 0,
+      "coldStartP50Ms": 2176,
+      "coldStartP95Ms": 2380,
+      "coldStartP99Ms": 2404,
+      "runsPerSecond": 76.83073229291716,
+      "occupiedSlots": 8,
+      "streamP50Ms": 24,
+      "streamP95Ms": 46,
+      "streamP99Ms": 50,
+      "streamFrames": 320,
+      "cpuCores": 0.9417933408063306,
+      "peakMemoryMiB": 363.4551300048828,
+      "peakPostgresConnections": 39
+    },
+    {
+      "scenario": "independent-threads",
+      "iteration": 1,
+      "coldStartP50Ms": 2099,
+      "coldStartP95Ms": 2207,
+      "coldStartP99Ms": 2225,
+      "runsPerSecond": 93.29446064139941,
+      "occupiedSlots": 8,
+      "streamP50Ms": 19,
+      "streamP95Ms": 30,
+      "streamP99Ms": 34,
+      "streamFrames": 320,
+      "cpuCores": 1.044609695254335,
+      "peakMemoryMiB": 374.13451385498047,
+      "peakPostgresConnections": 40
+    },
+    {
+      "scenario": "independent-threads",
+      "iteration": 2,
+      "coldStartP50Ms": 2163,
+      "coldStartP95Ms": 2296,
+      "coldStartP99Ms": 2322,
+      "runsPerSecond": 78.239608801956,
+      "occupiedSlots": 8,
+      "streamP50Ms": 24,
+      "streamP95Ms": 52,
+      "streamP99Ms": 62,
+      "streamFrames": 320,
+      "cpuCores": 1.0070559606378473,
+      "peakMemoryMiB": 370.99147338867186,
+      "peakPostgresConnections": 39
+    }
+  ],
+  "dependencies": {
+    "bullmq": "5.80.2",
+    "ioredis": "5.10.1"
+  }
+}

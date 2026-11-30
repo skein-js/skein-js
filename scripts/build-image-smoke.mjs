@@ -13,6 +13,7 @@
 // Usage: node scripts/build-image-smoke.mjs [--keep]
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -76,6 +77,137 @@ function cleanup() {
   spawnSync("docker", ["rmi", "-f", tag], { stdio: "ignore" });
   rmSync(path.join(projectDir, ".skein"), { recursive: true, force: true });
   rmSync(path.join(projectDir, "node_modules"), { recursive: true, force: true });
+}
+
+async function verifyPostgresImage() {
+  const network = `skein-build-postgres-${randomUUID()}`;
+  const docker = (...args) => execFileSync("docker", args, { encoding: "utf8" }).trim();
+  const remove = (...args) => spawnSync("docker", args, { stdio: "ignore" });
+  let postgres;
+  let app;
+  docker("network", "create", network);
+
+  try {
+    postgres = docker(
+      "run",
+      "-d",
+      "--network",
+      network,
+      "--network-alias",
+      "postgres",
+      "-e",
+      "POSTGRES_PASSWORD=skein",
+      "pgvector/pgvector:pg16",
+    );
+    let postgresReady = false;
+
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const probe = remove("exec", postgres, "pg_isready", "-h", "127.0.0.1", "-U", "postgres");
+
+      if (probe.status === 0) {
+        postgresReady = true;
+        break;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+
+    if (!postgresReady) throw new Error(`PostgreSQL failed to start: ${docker("logs", postgres)}`);
+    app = docker(
+      "run",
+      "-d",
+      "--network",
+      network,
+      "-p",
+      "127.0.0.1::8123",
+      "-e",
+      "POSTGRES_URI=postgresql://postgres:skein@postgres:5432/postgres",
+      tag,
+    );
+    const url = `http://${docker("port", app, "8123")}`;
+    let ready = false;
+
+    for (let attempt = 0; attempt < 80; attempt++) {
+      try {
+        if ((await fetch(`${url}/ok`)).ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // The image may still be applying migrations.
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+
+    if (!ready) throw new Error(`PostgreSQL image failed to start: ${docker("logs", app)}`);
+    const submitted = await fetch(`${url}/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        assistant_id: "agent",
+        input: { messages: [{ role: "user", content: "built PostgreSQL artifact" }] },
+      }),
+    });
+    if (!submitted.ok) throw new Error(await submitted.text());
+    const run = await submitted.json();
+
+    const response = await fetch(`${url}/threads/${run.thread_id}/runs/${run.run_id}/stream`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    check(
+      "generated command queues a run and replays it with only POSTGRES_URI",
+      response.ok && (await response.text()).includes("built PostgreSQL artifact"),
+    );
+
+    // The app and the packed consumer have different graphs. Give the consumer its own queue.
+    docker("exec", postgres, "createdb", "-U", "postgres", "packed_consumer");
+    execFileSync(
+      "docker",
+      [
+        "exec",
+        "-e",
+        "POSTGRES_URI=postgresql://postgres:skein@postgres:5432/packed_consumer",
+        app,
+        "node",
+        "--input-type=module",
+        "-e",
+        String.raw`
+      import assert from "node:assert/strict";
+      import { Annotation, StateGraph } from "@langchain/langgraph";
+      import { createProtocolRuntime } from "@skein-js/agent-protocol";
+      import { embedPostgresGraphs } from "@skein-js/runtime";
+
+      assert.equal(process.env.REDIS_URI, undefined);
+      const graph = new StateGraph(Annotation.Root({ result: Annotation() }))
+        .addNode("work", () => ({ result: "packed-embedding" }))
+        .addEdge("__start__", "work").addEdge("work", "__end__").compile();
+      const embedded = await embedPostgresGraphs({ "packed-consumer": graph });
+      const runtime = createProtocolRuntime(embedded.deps);
+      try {
+        await runtime.service.assistants.registerGraphAssistants();
+        runtime.worker.start();
+        const thread = await runtime.service.threads.create();
+        const run = await runtime.service.runs.createBackground(thread.thread_id, {
+          assistant_id: "packed-consumer", input: { result: "before" }, stream_mode: ["values"],
+        });
+        const frames = [];
+        for await (const frame of embedded.deps.bus.subscribe(run.run_id)) frames.push(frame);
+        assert.equal(frames.at(-1).data.result, "packed-embedding");
+      } finally {
+        await runtime.worker.stop();
+        await embedded.dispose();
+      }
+    `,
+      ],
+      { stdio: "inherit", timeout: 30000 },
+    );
+    check("packed embedding consumer executes a PostgreSQL-only background run", true);
+  } finally {
+    if (app) remove("rm", "-f", app);
+    if (postgres) remove("rm", "-f", postgres);
+    remove("network", "rm", network);
+  }
 }
 
 async function main() {
@@ -284,6 +416,7 @@ async function main() {
     "test ! -e /app/src/ui.tsx && test ! -e /app/src/http-app.ts",
   ]);
   check("production image needs no source files", true);
+  await verifyPostgresImage();
 
   console.log(`\n${checks - failures.length}/${checks} checks passed`);
   if (failures.length > 0) process.exitCode = 1;

@@ -41,7 +41,7 @@ my-agent/
 ├── .prettierrc.json         printWidth: 100, unless inherited or tooling is disabled
 ├── .prettierignore          Generated output, runtime state, dependencies and lockfiles
 ├── vitest.config.ts
-├── compose.dev.yaml        Postgres + Redis — what `start` needs
+├── compose.dev.yaml        Postgres + Redis — local services for the generated .env
 ├── .env                    Ready to use, gitignored — never overwritten if one already exists
 ├── .env.example            A committed reference copy of it
 ├── .gitignore
@@ -85,10 +85,8 @@ Two deliberate choices worth knowing:
 - **The default `dev` needs no credential or service.** The `echo` graph is always present and
   first in `graphs`, so the first request works with an empty `.env` and memory drivers.
 - **Memory and Postgres projects include `compose.dev.yaml`**, and the `POSTGRES_URI` /
-  `REDIS_URI` in `.env` are live rather than commented out. The default `skein start` selects
-  `--store postgres --queue redis` and requires those services, so a project shipping that
-  `start` script has to ship both the services and the URIs that reach them, or the script is a trap.
-  The values are the ones the generated compose file serves, so there was never anything to decide.
+  `REDIS_URI` in `.env` point to those services. The generated `start` script uses both. To use
+  Postgres alone, remove `REDIS_URI` or pass `--queue postgres` to `skein start`.
 
 ### SQLite projects
 

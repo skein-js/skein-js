@@ -58,7 +58,8 @@ function projected(columns: string): string[] {
 describe("query projections match the schema", () => {
   it.each([
     // [table, projection, the columns deliberately omitted and why]
-    ["runs", RUN_COLUMNS, ["kwargs", "result"]],
+    // postgres_owned is internal admission metadata used by the status update predicate.
+    ["runs", RUN_COLUMNS, ["kwargs", "result", "postgres_owned"]],
     ["crons", CRON_COLUMNS, ["auth"]],
     ["threads", THREAD_COLUMNS, []],
     // Nothing omitted: every delivery column is read back, including the payload. A delivery is only
@@ -80,10 +81,8 @@ describe("query projections match the schema", () => {
     },
   );
 
-  // The two omissions have dedicated readers, which is *why* they can be left out of the wide reads.
-  // If either of these regressed, the fix would look like "add the column back to the projection" —
-  // the wrong fix, since it would restore the cost on every list.
-  it("still reads the omitted columns through their own accessors", async () => {
+  // The input payload has a dedicated accessor so wide reads can keep omitting it.
+  it("still reads the run input through its own accessor", async () => {
     const thread = await store.threads.create({});
 
     const run = await store.runs.create({

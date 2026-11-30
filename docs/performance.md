@@ -231,3 +231,26 @@ and the [pool budget](./deploy.md#connection-budget) to interpret the result.
 
 Historical repository measurements and benchmark commands are preserved in the
 [contributor testing guide](https://github.com/skein-js/skein-js/blob/main/docs/testing.md#performance-benchmark-evidence).
+
+### PostgreSQL-only compared with Redis
+
+This model-free comparison used two Skein processes with four worker slots each, PostgreSQL 16,
+and Redis 7 when selected. Each loaded result is the median of three repetitions on the same
+Docker Desktop host. The hot-thread case completed 64 runs and delivered 960 frames per repetition.
+The independent-thread case completed 64 runs and delivered 320 frames. CPU covers Skein and its
+datastores in core equivalents. The memory and session columns are sampled peaks.
+
+| Workload and queue              | CPU cores | Memory MiB | PG sessions | Queue p50/p95/p99 ms | Stream p50/p95/p99 ms |
+| ------------------------------- | --------: | ---------: | ----------: | -------------------- | --------------------- |
+| Idle, PostgreSQL                |      0.05 |        437 |           6 | —                    | —                     |
+| Idle, Redis                     |      0.03 |        438 |           2 | —                    | —                     |
+| Hot thread, PostgreSQL          |      0.42 |        459 |          38 | 2012 / 2183 / 2187   | 4 / 53 / 85           |
+| Hot thread, Redis               |      0.20 |        465 |          29 | 2036 / 2093 / 2096   | 1 / 2 / 9             |
+| Independent threads, PostgreSQL |      1.01 |        371 |          39 | 2163 / 2296 / 2322   | 24 / 46 / 50          |
+| Independent threads, Redis      |      1.04 |        339 |          34 | 2147 / 2319 / 2347   | 1 / 4 / 9             |
+
+Queue measurements include preloading time. Stream measurements end at the receiving runtime
+process. PostgreSQL-only mode removes a service to deploy and maintain. In this workload, Redis
+used fewer PostgreSQL connections and delivered frames with lower tail latency. If those budgets
+drive your backend choice, repeat the test with your graph, replica counts, database limits, and
+HTTP clients. See the [benchmark commands and raw samples](https://github.com/skein-js/skein-js/tree/main/packages/bench#postgresql-only-and-redis-deployment-comparison).

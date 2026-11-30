@@ -31,6 +31,7 @@ import { skeinCliVersion } from "./cli-version.js";
 import { mountConsole } from "./console-mount.js";
 import { createDevLogger } from "./dev-logger.js";
 import { requireStudioCredentials } from "./dev-ui-auth.js";
+import { resolvePostgresQueue } from "./driver-flags.js";
 import { loadGraphsAndReportFailures } from "./graph-load-failure.js";
 import { applyProjectEnv } from "./project-env.js";
 import { resolveRequestLog } from "./request-log.js";
@@ -53,8 +54,8 @@ export interface StartCommandOptions {
    * on purpose, since this is the production entrypoint and the flag rejects `memory` at parse time.
    */
   store: Extract<StoreDriver, "postgres" | "sqlite">;
-  /** Run queue + stream bus. Redis only (`REDIS_URI`), for the same reason as `store`. */
-  queue: Extract<QueueDriver, "redis" | "sqlite">;
+  /** By default REDIS_URI selects Redis and a Postgres store otherwise uses its own queue. */
+  queue?: Exclude<QueueDriver, "memory">;
   /** `--sqlite-path`: the SQLite database file. Resolved against the cwd; unset → `.skein/state.sqlite`. */
   sqlitePath?: string;
   /** `--concurrency`: queued runs the background worker executes at once. Unset → env → default. */
@@ -158,7 +159,7 @@ export async function runStart(options: StartCommandOptions): Promise<void> {
     runtime = await buildRuntime({
       configPath,
       store: options.store,
-      queue: options.queue,
+      queue: options.queue ?? (options.store === "postgres" ? resolvePostgresQueue() : "redis"),
       sqlitePath: path.resolve(process.cwd(), options.sqlitePath ?? ".skein/state.sqlite"),
       schemas,
       // The CLI knows its own version and the engine deliberately does not — see cli-version.ts.

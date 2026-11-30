@@ -80,6 +80,8 @@ export interface EnqueueOptions {
  * (retries, backoff, stalled-job crash recovery, cross-instance workers).
  */
 export interface RunQueue {
+  /** The paired store commits background jobs with admission and this queue owns their recovery. */
+  readonly atomicAdmission?: true;
   enqueue(run: QueuedRun, options?: EnqueueOptions): Promise<void>;
   /** Start draining the queue, running each job through `process`. Returns a handle to stop. */
   consume(process: RunProcessor, options?: RunConsumerOptions): RunConsumer;
@@ -98,6 +100,8 @@ export interface RunQueue {
 
 /** Fan-out of {@link RunFrame}s from the executing worker to subscribed clients. */
 export interface RunEventBus {
+  /** Highest committed run frame sequence, including frames whose payload has expired. */
+  latestSequence?(runId: string): Promise<number>;
   /** Publish the next frame for a run. */
   publish(runId: string, frame: RunFrame): Promise<void>;
   /** Signal that a run produced its last frame; subscribers' iterators complete. */

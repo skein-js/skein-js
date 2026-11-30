@@ -1,7 +1,7 @@
 # Run Skein with Podman
 
 Use Podman on Linux with Node 26, a Skein graph project, and reachable
-[Postgres and Redis endpoints](../deploy.md#what-every-deployment-needs).
+[Postgres and optional Redis endpoints](../deploy.md#what-every-deployment-needs).
 
 From the project directory, with its dependencies installed, build the artifact and image.
 

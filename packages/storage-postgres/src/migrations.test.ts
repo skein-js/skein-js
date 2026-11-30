@@ -79,6 +79,7 @@ describe("SKEIN_MIGRATIONS", () => {
       "0014_run_results",
       "0015_native_admission",
       "0016_run_search",
+      "0017_postgres_runtime",
     ]);
   });
 

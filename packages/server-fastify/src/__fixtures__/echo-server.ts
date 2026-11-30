@@ -21,7 +21,12 @@ import {
 import type { AuthEngine } from "@skein-js/core";
 import { cloneLangGraphCheckpoint, langGraphResolver, SkeinBaseStore } from "@skein-js/langgraph";
 import type { CorsOptions } from "@skein-js/server-kit";
-import { MemoryRunEventBus, MemoryRunQueue, MemorySkeinStore } from "@skein-js/storage-memory";
+import {
+  MemoryRunEventBus,
+  MemoryRunQueue,
+  MemorySkeinStore,
+  MemoryThreadEventBus,
+} from "@skein-js/storage-memory";
 
 import { createFastifyServer, type SkeinFastifyServer } from "../create-fastify-server.js";
 
@@ -73,6 +78,7 @@ export function createEchoDeps(auth?: AuthEngine): ProtocolDeps {
     graphs: langGraphResolver(createEchoResolver()),
     queue: new MemoryRunQueue(),
     bus: new MemoryRunEventBus(),
+    threadBus: new MemoryThreadEventBus(),
     checkpointer: new MemorySaver(),
     // The LangGraph binding: wraps the resolver so the engine's command envelope becomes a `Command`
     // (HITL resume), bridges long-term memory in for `getStore()`, supplies the throwaway saver
