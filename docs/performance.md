@@ -253,4 +253,4 @@ Queue measurements include preloading time. Stream measurements end at the recei
 process. PostgreSQL-only mode removes a service to deploy and maintain. In this workload, Redis
 used fewer PostgreSQL connections and delivered frames with lower tail latency. If those budgets
 drive your backend choice, repeat the test with your graph, replica counts, database limits, and
-HTTP clients. See the [benchmark commands and raw samples](https://github.com/skein-js/skein-js/tree/main/packages/bench#postgresql-only-and-redis-deployment-comparison).
+HTTP clients. See the [benchmark commands and raw samples](https://github.com/skein-js/skein-js/blob/main/packages/bench/README.md).
