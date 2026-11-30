@@ -10,7 +10,7 @@ LangGraph.js agents on shared servers or in local applications.
 [Choose where to run](https://skein.js.org/#run-it-your-way) ·
 [See who can connect](https://skein.js.org/#who-can-connect)
 
-📖 **Docs:** [In-memory storage](https://skein.js.org/storage#skein-js-storage-memory-dev-tests-—-and-the-redis-less-production-path)
+📖 **Docs:** [In-memory storage](https://skein.js.org/storage#skein-js-storage-memory-dev-tests)
 
 **Status:** 🚧 Pre-alpha — implemented; passes the shared `SkeinStore` conformance suite.
 

@@ -8023,6 +8023,8 @@ expected outcomes and local crash-recovery limits.
 
 ## Drivers
 
+<span id="skein-js-storage-memory-dev-tests-—-and-the-redis-less-production-path"></span>
+
 ### `@skein-js/storage-memory` (dev/tests)
 
 - In-process maps; zero external dependencies.
@@ -9828,7 +9830,7 @@ project. Each recipe uses existing public APIs. For a terse API reference, see
 
 [`triage-agent`](https://github.com/skein-js/skein-js/tree/main/examples/triage-agent) uses Gemini to
 triage issues and answer questions about past decisions. It runs crons, background jobs, and approval
-checkpoints on PostgreSQL. Follow the [example setup](https://github.com/skein-js/skein-js/tree/main/examples/triage-agent#run-locally)
+checkpoints on PostgreSQL. Follow the [example setup](https://github.com/skein-js/skein-js/blob/main/examples/triage-agent/README.md)
 to start with the bundled sample issues.
 
 ## Free API keys for testing
@@ -13707,7 +13709,7 @@ Queue measurements include preloading time. Stream measurements end at the recei
 process. PostgreSQL-only mode removes a service to deploy and maintain. In this workload, Redis
 used fewer PostgreSQL connections and delivered frames with lower tail latency. If those budgets
 drive your backend choice, repeat the test with your graph, replica counts, database limits, and
-HTTP clients. See the [benchmark commands and raw samples](https://github.com/skein-js/skein-js/tree/main/packages/bench#postgresql-only-and-redis-deployment-comparison).
+HTTP clients. See the [benchmark commands and raw samples](https://github.com/skein-js/skein-js/blob/main/packages/bench/README.md).
 
 
 ---

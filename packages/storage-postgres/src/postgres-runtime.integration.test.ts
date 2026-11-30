@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { startPostgres, type StartedResource } from "@skein-js/test-support";
 import { Pool } from "pg";
@@ -83,6 +84,171 @@ it("claims eligible thread heads atomically and keeps a retry ahead of its follo
     expect(attempts).not.toContain(delayed.run_id);
   } finally {
     await Promise.all(consumers.map((consumer) => consumer.close()));
+  }
+});
+
+it("drains concurrent admissions exactly once in each thread's committed order", async () => {
+  const threadIds = await Promise.all(
+    Array.from({ length: 16 }, async () => (await primary.store.threads.create()).thread_id),
+  );
+
+  await Promise.all(
+    threadIds.flatMap((threadId) =>
+      Array.from({ length: 8 }, (_, index) =>
+        (index % 2 === 0 ? primary : replica).store.runs.create(queued(threadId)),
+      ),
+    ),
+  );
+
+  const admissionOrder = await admin.query<{ thread_id: string; run_id: string }>(
+    "SELECT thread_id, run_id FROM postgres_run_jobs WHERE thread_id=ANY($1) ORDER BY sequence",
+    [threadIds],
+  );
+
+  const attempts = new Map(threadIds.map((threadId) => [threadId, [] as string[]]));
+  const activeThreads = new Set<string>();
+  const overlap: string[] = [];
+
+  const consumers = [primary, replica, primary, replica].map(({ queue, store }) =>
+    queue.consumePartitioned!(
+      async ({ thread_id, run_id }) => {
+        attempts.get(thread_id)?.push(run_id);
+        if (activeThreads.has(thread_id)) overlap.push(thread_id);
+        activeThreads.add(thread_id);
+
+        try {
+          await delay(8);
+          await store.runs.setStatus(run_id, "success");
+          return true;
+        } finally {
+          activeThreads.delete(thread_id);
+        }
+      },
+      { concurrency: 4 },
+    ),
+  );
+
+  try {
+    expect(admissionOrder.rows).toHaveLength(128);
+    await expect
+      .poll(
+        async () =>
+          (
+            await admin.query("SELECT 1 FROM postgres_run_jobs WHERE thread_id=ANY($1)", [
+              threadIds,
+            ])
+          ).rowCount,
+        { timeout: 15_000 },
+      )
+      .toBe(0);
+    expect(overlap).toEqual([]);
+
+    for (const [threadId, order] of attempts) {
+      expect(order).toEqual(
+        admissionOrder.rows.filter((row) => row.thread_id === threadId).map((row) => row.run_id),
+      );
+    }
+  } finally {
+    await Promise.all(consumers.map((consumer) => consumer.close()));
+  }
+});
+
+it("settles a job after three failed claims and releases its thread", async () => {
+  const { thread_id } = await primary.store.threads.create();
+  const failing = await primary.store.runs.create(queued(thread_id));
+  const following = await replica.store.runs.create(queued(thread_id));
+  const failures: number[] = [];
+
+  const consumer = primary.queue.consumePartitioned!(async ({ run_id }) => {
+    if (run_id === failing.run_id) {
+      failures.push(performance.now());
+      throw new Error("permanent job failure");
+    }
+
+    await primary.store.runs.setStatus(run_id, "success");
+    return true;
+  });
+
+  try {
+    await expect
+      .poll(async () => (await replica.store.runs.get(following.run_id))?.status, { timeout: 8000 })
+      .toBe("success");
+    expect(failures).toHaveLength(3);
+    expect(failures[1]! - failures[0]!).toBeGreaterThanOrEqual(900);
+    expect(failures[2]! - failures[1]!).toBeGreaterThanOrEqual(1900);
+    expect(await replica.store.runs.get(failing.run_id)).toMatchObject({
+      status: "error",
+      error: { message: "permanent job failure" },
+    });
+  } finally {
+    await consumer.close();
+  }
+});
+
+it("renews an active lease and ignores an acknowledgement from an expired owner", async () => {
+  const { thread_id } = await primary.store.threads.create();
+  const { run_id } = await primary.store.runs.create(queued(thread_id));
+
+  const readLease = async () =>
+    (
+      await admin.query<{ lease_token: string | null; lease_until: Date | null }>(
+        "SELECT lease_token, lease_until FROM postgres_run_jobs WHERE run_id=$1",
+        [run_id],
+      )
+    ).rows[0];
+
+  let releaseOriginal = () => {};
+
+  const originalBlocked = new Promise<void>((resolve) => {
+    releaseOriginal = resolve;
+  });
+
+  let releaseReplacement = () => {};
+
+  const replacementBlocked = new Promise<void>((resolve) => {
+    releaseReplacement = resolve;
+  });
+
+  const original = primary.queue.consumePartitioned!(async () => {
+    await originalBlocked;
+    return true;
+  });
+
+  let replacement: ReturnType<typeof replica.queue.consume> | undefined;
+
+  try {
+    await expect.poll(async () => (await readLease())?.lease_token).toBeTruthy();
+    const initial = (await readLease())!;
+    await expect
+      .poll(async () => (await readLease())?.lease_until?.getTime() ?? 0, {
+        timeout: 15_000,
+        interval: 250,
+      })
+      .toBeGreaterThan(initial.lease_until!.getTime());
+    expect((await readLease())?.lease_token).toBe(initial.lease_token);
+
+    await admin.query("UPDATE postgres_run_jobs SET lease_until=now() WHERE run_id=$1", [run_id]);
+    replacement = replica.queue.consumePartitioned!(async () => {
+      await replacementBlocked;
+      await replica.store.runs.setStatus(run_id, "success");
+      return true;
+    });
+    await expect.poll(async () => (await readLease())?.lease_token).not.toBe(initial.lease_token);
+    const recovered = (await readLease())!;
+    expect(recovered.lease_token).toBeTruthy();
+
+    releaseOriginal();
+    await original.close();
+    expect(await readLease()).toEqual(recovered);
+    expect((await replica.store.runs.get(run_id))?.status).toBe("pending");
+
+    releaseReplacement();
+    await expect.poll(readLease).toBeUndefined();
+    expect((await primary.store.runs.get(run_id))?.status).toBe("success");
+  } finally {
+    releaseOriginal();
+    releaseReplacement();
+    await Promise.all([original.close(), replacement?.close()]);
   }
 });
 

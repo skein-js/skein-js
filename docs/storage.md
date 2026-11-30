@@ -35,6 +35,8 @@ expected outcomes and local crash-recovery limits.
 
 ## Drivers
 
+<span id="skein-js-storage-memory-dev-tests-—-and-the-redis-less-production-path"></span>
+
 ### `@skein-js/storage-memory` (dev/tests)
 
 - In-process maps; zero external dependencies.
