@@ -145,7 +145,7 @@ async function filterDecided(
   const skipped: string[] = [];
 
   for (const item of state.fetched) {
-    const decided = await store.get(DECISIONS_NAMESPACE, item.sourceId);
+    const decided = await store.get(DECISIONS_NAMESPACE, dedupeKey(item));
 
     if (decided) {
       const value = decided.value as { category?: string; severity?: string };
@@ -187,7 +187,7 @@ async function dispatch(state: State, config: LangGraphRunnableConfig): Promise<
   const failed: string[] = [];
 
   for (const item of state.fresh) {
-    const key = dedupeKey(resolveSource(), item);
+    const key = dedupeKey(item);
 
     try {
       // A thread per item, *named* after the item. The explicit id is what makes this work at all:
@@ -197,7 +197,7 @@ async function dispatch(state: State, config: LangGraphRunnableConfig): Promise<
         threadId: threadIdFor(key),
         // Everything the console needs to render this row as a work item rather than a UUID.
         metadata: {
-          source: resolveSource(),
+          source: item.origin?.source ?? resolveSource(),
           sourceId: item.sourceId,
           title: item.title,
           author: item.author,

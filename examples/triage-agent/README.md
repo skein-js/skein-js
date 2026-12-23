@@ -109,6 +109,15 @@ export TRIAGE_SOURCE=github
 export TRIAGE_REPO=owner/name       # default: skein-js/skein-js
 ```
 
+Each GitHub issue uses a key such as `github:owner/name:42` for its thread, run idempotency
+and entry in `triage/decisions`. Repository names are lowercased. Bundled issues use keys
+such as `fixture:411`. You can review identically titled issues in any order.
+
+When upgrading, decisions stored under bare numbers remain readable. New sweeps ignore those
+keys because the number alone cannot identify a repository. Previously reviewed issues may
+appear again. To keep a decision, verify its stored URL and copy it to the matching scoped key
+before sweeping.
+
 To run the compiled artifact with the same database and console:
 
 ```bash
@@ -147,6 +156,7 @@ connection that supports sessions and [configure each replica](../../docs/deploy
   off.
 
 The [unit tests](./src/triage-rules.test.ts) supply a model response and cover approval routing
-and verdict checks.
+and verdict checks. The [graph tests](./src/triage-identity.test.ts) exercise reverse-order
+approvals and cross-repository sweeps with in-memory checkpoints and a shared store.
 
 The console is [`@skein-js/console`](../../packages/console) — see [docs/console.md](../../docs/console.md).

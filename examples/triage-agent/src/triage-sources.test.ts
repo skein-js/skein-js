@@ -8,59 +8,69 @@ import {
   verdictSchema,
 } from "./triage-sources.js";
 
+const fixture = { source: "fixture" } as const;
+
 describe("normalizeGitHubIssues", () => {
   it("drops pull requests, which the issues endpoint also returns", () => {
-    const items = normalizeGitHubIssues([
-      { number: 1, title: "a bug", body: "x", html_url: "u", user: { login: "a" }, labels: [] },
-      {
-        number: 2,
-        title: "a PR",
-        body: "y",
-        html_url: "v",
-        user: { login: "b" },
-        labels: [],
-        pull_request: {},
-      },
-    ]);
+    const items = normalizeGitHubIssues(
+      [
+        { number: 1, title: "a bug", body: "x", html_url: "u", user: { login: "a" }, labels: [] },
+        {
+          number: 2,
+          title: "a PR",
+          body: "y",
+          html_url: "v",
+          user: { login: "b" },
+          labels: [],
+          pull_request: {},
+        },
+      ],
+      fixture,
+    );
     expect(items.map((item) => item.sourceId)).toEqual(["1"]);
   });
 
   it("accepts labels in both shapes GitHub uses", () => {
-    const [item] = normalizeGitHubIssues([
-      {
-        number: 3,
-        title: "t",
-        body: null,
-        html_url: "u",
-        user: null,
-        labels: ["bug", { name: "p1" }, {}],
-      },
-    ]);
+    const [item] = normalizeGitHubIssues(
+      [
+        {
+          number: 3,
+          title: "t",
+          body: null,
+          html_url: "u",
+          user: null,
+          labels: ["bug", { name: "p1" }, {}],
+        },
+      ],
+      fixture,
+    );
     expect(item?.labels).toEqual(["bug", "p1"]);
     expect(item?.author).toBe("unknown");
     expect(item?.body).toBe("");
   });
 
   it("bounds the body so a huge issue cannot blow up the prompt", () => {
-    const [item] = normalizeGitHubIssues([
-      { number: 4, title: "t", body: "x".repeat(9000), html_url: "u", user: null, labels: [] },
-    ]);
+    const [item] = normalizeGitHubIssues(
+      [{ number: 4, title: "t", body: "x".repeat(9000), html_url: "u", user: null, labels: [] }],
+      fixture,
+    );
     expect(item?.body).toHaveLength(4000);
   });
 
   it("returns nothing for a payload that is not a list", () => {
-    expect(normalizeGitHubIssues({ message: "Not Found" })).toEqual([]);
-    expect(normalizeGitHubIssues(null)).toEqual([]);
+    expect(normalizeGitHubIssues({ message: "Not Found" }, fixture)).toEqual([]);
+    expect(normalizeGitHubIssues(null, fixture)).toEqual([]);
   });
 });
 
 describe("dedupeKey", () => {
   it("is stable for the same item and scoped by source", () => {
     const item = { sourceId: "42", title: "", body: "", url: "", author: "", labels: [] };
-    expect(dedupeKey("github", item)).toBe("github:42");
-    // Two sources numbering from 1 must not collide — this key is what makes a re-sweep replay
-    // rather than re-triage.
-    expect(dedupeKey("rss", item)).not.toBe(dedupeKey("github", item));
+    expect(dedupeKey({ ...item, origin: fixture })).toBe("fixture:42");
+    expect(dedupeKey({ ...item, origin: { source: "github", repo: "Org/Repo" } })).toBe(
+      "github:org/repo:42",
+    );
+    expect(dedupeKey(item)).toBe("42");
   });
 });
 
@@ -122,8 +132,8 @@ describe("threadIdFor", () => {
     // `threadId` is supplied. Without one the server mints a fresh UUID every sweep, the item lands on
     // a new thread, and the Idempotency-Key — which is scoped to its thread — never matches. The
     // sweep looked like it worked and replayed nothing.
-    expect(threadIdFor("github:42")).toBe(threadIdFor("github:42"));
-    expect(threadIdFor("github:42")).not.toBe(threadIdFor("github:43"));
+    expect(threadIdFor("github:org/repo:42")).toBe(threadIdFor("github:org/repo:42"));
+    expect(threadIdFor("github:org/repo:42")).not.toBe(threadIdFor("github:org/repo:43"));
   });
 
   it("is a well-formed v5-shaped UUID, which the server requires", () => {
