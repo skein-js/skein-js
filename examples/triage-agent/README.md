@@ -113,6 +113,10 @@ Each GitHub issue uses a key such as `github:owner/name:42` for its thread, run 
 and entry in `triage/decisions`. Repository names are lowercased. Bundled issues use keys
 such as `fixture:411`. You can review identically titled issues in any order.
 
+Changing only the capitalization of a repository name keeps a pending request replayable.
+Bundled issues retain their original request body and thread ID so a sweep can replay an
+unexpired idempotency record after an upgrade.
+
 When upgrading, decisions stored under bare numbers remain readable. New sweeps ignore those
 keys because the number alone cannot identify a repository. Previously reviewed issues may
 appear again. To keep a decision, verify its stored URL and copy it to the matching scoped key

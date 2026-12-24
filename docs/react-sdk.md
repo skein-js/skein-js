@@ -147,6 +147,6 @@ hook expects raw generation text, so a Skein SSE URL is not a direct endpoint re
 
 - [React `useStream` reference](https://reference.langchain.com/javascript/langchain-react/useStream)
 - [LangGraph JavaScript SDK](https://github.com/langchain-ai/langgraphjs/tree/main/libs/sdk)
-- [Vue bindings](https://github.com/langchain-ai/langgraphjs/tree/main/libs/sdk-vue)
-- [Svelte bindings](https://github.com/langchain-ai/langgraphjs/tree/main/libs/sdk-svelte)
-- [Angular bindings](https://github.com/langchain-ai/langgraphjs/tree/main/libs/sdk-angular)
+- [Vue bindings (1.2.6)](https://github.com/langchain-ai/langgraphjs/tree/0c12d5c429c97dc69d6f72cceb269a4dc920f9a5/libs/sdk-vue)
+- [Svelte bindings (1.2.6)](https://github.com/langchain-ai/langgraphjs/tree/0c12d5c429c97dc69d6f72cceb269a4dc920f9a5/libs/sdk-svelte)
+- [Angular bindings (1.2.6)](https://github.com/langchain-ai/langgraphjs/tree/0c12d5c429c97dc69d6f72cceb269a4dc920f9a5/libs/sdk-angular)
