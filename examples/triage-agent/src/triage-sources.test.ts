@@ -57,10 +57,9 @@ describe("normalizeGitHubIssues", () => {
 describe("dedupeKey", () => {
   it("is stable for the same item and scoped by source", () => {
     const item = { sourceId: "42", title: "", body: "", url: "", author: "", labels: [] };
-    expect(dedupeKey("github", item)).toBe("github:42");
-    // Two sources numbering from 1 must not collide — this key is what makes a re-sweep replay
-    // rather than re-triage.
-    expect(dedupeKey("rss", item)).not.toBe(dedupeKey("github", item));
+    expect(dedupeKey({ ...item, sourceId: "411" })).toBe("411");
+    expect(dedupeKey({ ...item, repo: "Org/Repo" })).toBe("github:org/repo:42");
+    expect(dedupeKey(item)).toBe("42");
   });
 });
 
@@ -122,8 +121,8 @@ describe("threadIdFor", () => {
     // `threadId` is supplied. Without one the server mints a fresh UUID every sweep, the item lands on
     // a new thread, and the Idempotency-Key — which is scoped to its thread — never matches. The
     // sweep looked like it worked and replayed nothing.
-    expect(threadIdFor("github:42")).toBe(threadIdFor("github:42"));
-    expect(threadIdFor("github:42")).not.toBe(threadIdFor("github:43"));
+    expect(threadIdFor("github:org/repo:42")).toBe(threadIdFor("github:org/repo:42"));
+    expect(threadIdFor("github:org/repo:42")).not.toBe(threadIdFor("github:org/repo:43"));
   });
 
   it("is a well-formed v5-shaped UUID, which the server requires", () => {

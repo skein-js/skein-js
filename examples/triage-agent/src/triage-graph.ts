@@ -24,7 +24,7 @@ import {
 } from "@langchain/langgraph";
 
 import { classify } from "./classifier.js";
-import { requireTriageItem, type TriageItem, type Verdict } from "./triage-sources.js";
+import { dedupeKey, requireTriageItem, type TriageItem, type Verdict } from "./triage-sources.js";
 
 const TriageState = Annotation.Root({
   item: Annotation<TriageItem>({ reducer: (_, next) => next }),
@@ -212,7 +212,7 @@ async function record(state: State, config: LangGraphRunnableConfig): Promise<Pa
   }
 
   const store = requireStore(config);
-  await store.put(DECISIONS_NAMESPACE, state.item.sourceId, {
+  await store.put(DECISIONS_NAMESPACE, dedupeKey(state.item), {
     url: state.item.url,
     title: state.item.title,
     author: state.item.author,
