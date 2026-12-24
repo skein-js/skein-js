@@ -21,13 +21,8 @@ import fixturePayload from "./fixtures/issues.json" with { type: "json" };
 export const triageItemSchema = z.object({
   /** Stable within a source, e.g. a GitHub issue number. */
   sourceId: z.string().min(1),
-  // Carry the source through checkpoints so resuming never depends on the current sweep settings.
-  origin: z
-    .discriminatedUnion("source", [
-      z.object({ source: z.literal("fixture") }),
-      z.object({ source: z.literal("github"), repo: z.string().min(1) }),
-    ])
-    .optional(),
+  // Store the canonical repository on the item so approval survives configuration changes.
+  repo: z.string().min(1).optional(),
   title: z.string(),
   body: z.string().default(""),
   url: z.string().default(""),
@@ -75,12 +70,16 @@ interface GitHubIssue {
   pull_request?: unknown;
 }
 
+// These URLs already travel in legacy requests and checkpoints. Adding a fixture marker to
+// the request would change its fingerprint while reusing the same idempotency key.
+const fixtureUrls = new Map(fixturePayload.map((issue) => [String(issue.number), issue.html_url]));
+
 /** One identity for dispatch, thread creation and decision storage. */
-export function dedupeKey({ origin, sourceId }: TriageItem): string {
-  // Preserve direct playground inputs and pre-upgrade checkpoints.
-  if (!origin) return sourceId;
-  if (origin.source === "fixture") return `fixture:${sourceId}`;
-  return `github:${origin.repo.toLowerCase()}:${sourceId}`;
+export function dedupeKey({ repo, sourceId, url }: TriageItem): string {
+  if (repo) return `github:${repo.toLowerCase()}:${sourceId}`;
+  if (url && fixtureUrls.get(sourceId) === url) return `fixture:${sourceId}`;
+  // Direct playground inputs and older GitHub checkpoints have no repository.
+  return sourceId;
 }
 
 /**
@@ -110,15 +109,12 @@ export function threadIdFor(key: string): string {
  * Normalize GitHub's issue payload. Pull requests are dropped: the issues endpoint returns them too,
  * and a PR is not an issue to triage.
  */
-export function normalizeGitHubIssues(
-  payload: unknown,
-  origin: TriageItem["origin"],
-): TriageItem[] {
+export function normalizeGitHubIssues(payload: unknown, repo?: string): TriageItem[] {
   if (!Array.isArray(payload)) return [];
   return (payload as GitHubIssue[])
     .filter((issue) => issue.pull_request === undefined)
     .map((issue) => ({
-      origin,
+      ...(repo ? { repo: repo.toLowerCase() } : {}),
       sourceId: String(issue.number),
       title: issue.title ?? "",
       // Long issue bodies are the common case and most of the tail is templates and stack traces.
@@ -145,7 +141,7 @@ export function resolveSource(): TriageSource {
  * Sample issues use the same shape and normalization as issues from the GitHub API.
  */
 export function fixtureIssues(limit = 5): TriageItem[] {
-  return normalizeGitHubIssues(fixturePayload, { source: "fixture" }).slice(0, limit);
+  return normalizeGitHubIssues(fixturePayload).slice(0, limit);
 }
 
 /** Items from whichever source is configured. */
@@ -182,7 +178,7 @@ export async function fetchOpenIssues(
     throw new Error(`GitHub returned ${response.status} ${response.statusText} for ${repo}`);
   }
 
-  return normalizeGitHubIssues(await response.json(), { source: "github", repo });
+  return normalizeGitHubIssues(await response.json(), repo);
 }
 
 /** The structured verdict Gemini supplies before the graph routes the issue. */

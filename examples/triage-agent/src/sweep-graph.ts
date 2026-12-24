@@ -197,7 +197,7 @@ async function dispatch(state: State, config: LangGraphRunnableConfig): Promise<
         threadId: threadIdFor(key),
         // Everything the console needs to render this row as a work item rather than a UUID.
         metadata: {
-          source: item.origin?.source ?? resolveSource(),
+          source: item.repo ? "github" : resolveSource(),
           sourceId: item.sourceId,
           title: item.title,
           author: item.author,

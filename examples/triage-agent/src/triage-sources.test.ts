@@ -8,68 +8,57 @@ import {
   verdictSchema,
 } from "./triage-sources.js";
 
-const fixture = { source: "fixture" } as const;
-
 describe("normalizeGitHubIssues", () => {
   it("drops pull requests, which the issues endpoint also returns", () => {
-    const items = normalizeGitHubIssues(
-      [
-        { number: 1, title: "a bug", body: "x", html_url: "u", user: { login: "a" }, labels: [] },
-        {
-          number: 2,
-          title: "a PR",
-          body: "y",
-          html_url: "v",
-          user: { login: "b" },
-          labels: [],
-          pull_request: {},
-        },
-      ],
-      fixture,
-    );
+    const items = normalizeGitHubIssues([
+      { number: 1, title: "a bug", body: "x", html_url: "u", user: { login: "a" }, labels: [] },
+      {
+        number: 2,
+        title: "a PR",
+        body: "y",
+        html_url: "v",
+        user: { login: "b" },
+        labels: [],
+        pull_request: {},
+      },
+    ]);
     expect(items.map((item) => item.sourceId)).toEqual(["1"]);
   });
 
   it("accepts labels in both shapes GitHub uses", () => {
-    const [item] = normalizeGitHubIssues(
-      [
-        {
-          number: 3,
-          title: "t",
-          body: null,
-          html_url: "u",
-          user: null,
-          labels: ["bug", { name: "p1" }, {}],
-        },
-      ],
-      fixture,
-    );
+    const [item] = normalizeGitHubIssues([
+      {
+        number: 3,
+        title: "t",
+        body: null,
+        html_url: "u",
+        user: null,
+        labels: ["bug", { name: "p1" }, {}],
+      },
+    ]);
     expect(item?.labels).toEqual(["bug", "p1"]);
     expect(item?.author).toBe("unknown");
     expect(item?.body).toBe("");
   });
 
   it("bounds the body so a huge issue cannot blow up the prompt", () => {
-    const [item] = normalizeGitHubIssues(
-      [{ number: 4, title: "t", body: "x".repeat(9000), html_url: "u", user: null, labels: [] }],
-      fixture,
-    );
+    const [item] = normalizeGitHubIssues([
+      { number: 4, title: "t", body: "x".repeat(9000), html_url: "u", user: null, labels: [] },
+    ]);
     expect(item?.body).toHaveLength(4000);
   });
 
   it("returns nothing for a payload that is not a list", () => {
-    expect(normalizeGitHubIssues({ message: "Not Found" }, fixture)).toEqual([]);
-    expect(normalizeGitHubIssues(null, fixture)).toEqual([]);
+    expect(normalizeGitHubIssues({ message: "Not Found" })).toEqual([]);
+    expect(normalizeGitHubIssues(null)).toEqual([]);
   });
 });
 
 describe("dedupeKey", () => {
   it("is stable for the same item and scoped by source", () => {
     const item = { sourceId: "42", title: "", body: "", url: "", author: "", labels: [] };
-    expect(dedupeKey({ ...item, origin: fixture })).toBe("fixture:42");
-    expect(dedupeKey({ ...item, origin: { source: "github", repo: "Org/Repo" } })).toBe(
-      "github:org/repo:42",
-    );
+    expect(dedupeKey({ ...item, sourceId: "411" })).toBe("411");
+    expect(dedupeKey({ ...item, repo: "Org/Repo" })).toBe("github:org/repo:42");
     expect(dedupeKey(item)).toBe("42");
   });
 });

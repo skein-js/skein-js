@@ -1,9 +1,10 @@
 import { Command, InMemoryStore, MemorySaver } from "@langchain/langgraph";
 import { afterEach, expect, it, vi } from "vitest";
 
+import fixtures from "./fixtures/issues.json" with { type: "json" };
 import { graph as sweep } from "./sweep-graph.js";
 import { graph } from "./triage-graph.js";
-import type { TriageItem } from "./triage-sources.js";
+import { threadIdFor, type TriageItem } from "./triage-sources.js";
 
 const dispatch = vi.hoisted(() =>
   vi.fn<(threadId: string, item: TriageItem, key: string) => void>(),
@@ -47,13 +48,13 @@ function createQueue() {
   const triage = graph.builder.compile({ checkpointer: new MemorySaver(), store });
   const config = (threadId: string) => ({ configurable: { thread_id: threadId } });
 
-  async function collect(repo: string, ...numbers: number[]) {
+  async function collect(repo = "org/a", ...numbers: number[]) {
     vi.stubGlobal("fetch", async () =>
       Response.json(
         numbers.map((number) => ({
           number,
           title: "Same title",
-          html_url: `https://github.com/${repo}/issues/${number}`,
+          html_url: `https://github.com/${repo.toLowerCase()}/issues/${number}`,
         })),
       ),
     );
@@ -114,4 +115,41 @@ it("dispatches and records the same number independently across repositories", a
   expect(await queue.decision(second.key)).toMatchObject({ reply: "B" });
   expect((await queue.collect("Org/A", 42)).skipped).toHaveLength(1);
   expect(dispatch).toHaveBeenCalledTimes(2);
+});
+
+it("replays the identical pending request when repository casing changes", async () => {
+  const queue = createQueue();
+  await queue.collect("Org/A", 42);
+  const pending = await queue.review(0);
+  const repeat = await queue.collect("org/a", 42);
+  expect(repeat.dispatched[0]?.replayed).toBe(true);
+  // Skein checks the complete input as well as the thread and idempotency key.
+  expect(dispatch.mock.calls[1]).toStrictEqual(dispatch.mock.calls[0]);
+  await pending.edit("Approved");
+  expect(await queue.decision("github:org/a:42")).toMatchObject({ reply: "Approved" });
+});
+
+it("preserves pre-upgrade fixture request bodies and records under the scoped key", async () => {
+  const queue = createQueue();
+  vi.stubEnv("TRIAGE_SOURCE", "fixture");
+  await queue.collect();
+  const [issue] = fixtures;
+  if (!issue) throw new Error("Expected bundled issues");
+  const key = "fixture:411";
+  expect(dispatch.mock.calls[0]).toStrictEqual([
+    threadIdFor(key),
+    {
+      sourceId: "411",
+      title: issue.title,
+      body: issue.body,
+      url: issue.html_url,
+      author: issue.user.login,
+      labels: ["bug"],
+    },
+    key,
+  ]);
+  const pending = await queue.review(0);
+  await pending.edit("Reviewed fixture");
+  expect(await queue.decision(key)).toMatchObject({ reply: "Reviewed fixture" });
+  expect((await queue.collect()).skipped).toHaveLength(1);
 });
